@@ -25,10 +25,10 @@ See :doc:`../batch`.
 .. autoclass:: BatchFitResult
    :members: object_ids, summary_table
 
-.. autoclass:: jaxsedfit.batched.BatchedInputs
+.. autoclass:: jaxsedfit.fitting.batched.BatchedInputs
    :members: stack, inputs, model
 
-.. autofunction:: jaxsedfit.batched.make_batched_fitter
+.. autofunction:: jaxsedfit.fitting.batched.make_batched_fitter
 
 Gaussian approximations
 -----------------------
@@ -36,5 +36,5 @@ Gaussian approximations
 The functions behind ``"laplace"`` and ``"svi"``, shared by single-object and
 batched fits.
 
-.. automodule:: jaxsedfit.approximate
+.. automodule:: jaxsedfit.fitting.approximate
    :members: laplace_draws, gaussian_vi, latent_sites, site_transforms

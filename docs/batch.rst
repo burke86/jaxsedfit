@@ -96,11 +96,11 @@ uncovered ones masked. ``batch.configs`` carries each object's table, so
 Other models
 ------------
 
-:class:`jaxsedfit.batched.BatchedInputs` stacks per-object keyword inputs of any
+:class:`jaxsedfit.fitting.batched.BatchedInputs` stacks per-object keyword inputs of any
 NumPyro model with a common structure, and
-:func:`jaxsedfit.batched.make_batched_fitter` fits them with the same vmapped
+:func:`jaxsedfit.fitting.batched.make_batched_fitter` fits them with the same vmapped
 MAP, Laplace or SVI program. jaxqsofit's ``fit_batch`` uses these with
-:func:`jaxsedfit.spectral_model.qso_fsps_joint_model`, whose ``pixel_mask`` argument
+:func:`jaxsedfit.spectral.model.qso_fsps_joint_model`, whose ``pixel_mask`` argument
 and ``tied_line_meta["line_mask"]`` entry support padded spectra and shared line
 tables.
 

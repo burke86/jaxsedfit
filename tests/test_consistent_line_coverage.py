@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 from numpyro.handlers import seed, substitute, trace
 
-import jaxsedfit.model as model_module
+import jaxsedfit.model.joint_spectrum as model_module
+import jaxsedfit.model.sed as sed_module
 from jaxsedfit.config import (
     AGNConfig,
     FilterCurve,
@@ -17,16 +18,14 @@ from jaxsedfit.config import (
     PhotometryData,
     SpectroscopyData,
 )
-from jaxsedfit.model import (
-    GRAHSP_PL_BEND_LOC_A,
-    GRAHSP_PL_BEND_WIDTH,
-    GRAHSP_PL_CUTOFF_A,
+from jaxsedfit.model.constants import GRAHSP_PL_BEND_LOC_A, GRAHSP_PL_BEND_WIDTH, GRAHSP_PL_CUTOFF_A
+from jaxsedfit.model.joint_spectrum import (
     _consistent_line_coverage,
     _photometric_agn_line_mask,
     _project_spectral_line_state_filters,
-    grahsp_photometric_model,
 )
-from jaxsedfit.preload import build_model_context
+from jaxsedfit.model.sed import grahsp_photometric_model
+from jaxsedfit.context.build import build_model_context
 
 
 REDSHIFT = 2.0
@@ -44,7 +43,7 @@ def fake_ssp(monkeypatch):
         ssp_wave = np.array([100.0, 500.0, 900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 6))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
 
 def _config(host_capture=False, spec_rest=SPEC_REST, agn_extra=None, local_lines=True):
@@ -108,7 +107,9 @@ def _run(cfg, monkeypatch):
         captured["kwargs"] = kwargs
         return original(*args, **kwargs)
 
+    # Called from the SED model and from the coverage helpers in joint_spectrum.
     monkeypatch.setattr(model_module, "_spectral_family_extrapolation", spy)
+    monkeypatch.setattr(sed_module, "_spectral_family_extrapolation", spy)
     context = build_model_context(cfg)
     tr = trace(seed(substitute(grahsp_photometric_model, data=_PARAMS), jax.random.PRNGKey(3))).get_trace(
         context, include_components=True
@@ -484,7 +485,7 @@ def test_fitted_redshift_coverage_is_one_half_at_the_data_edges(fake_ssp, monkey
     """The smoothed step is centred on the first and last valid pixel, for both line families."""
     import copy
 
-    from jaxsedfit.model import _inside_spectral_data
+    from jaxsedfit.model.joint_spectrum import _inside_spectral_data
 
     spec_rest = (1300.0, 2900.0)
     context, _, _ = _run(_config(spec_rest=spec_rest), monkeypatch)
@@ -649,7 +650,7 @@ def test_a_second_unmasked_spectrum_covers_the_line(fake_ssp, monkeypatch):
 
 
 def test_pixel_intervals_tile_the_data_and_stop_at_edges_and_gaps():
-    from jaxsedfit.preload import spectral_pixel_intervals
+    from jaxsedfit.context.spectral_data import spectral_pixel_intervals
 
     wave = np.array([100.0, 101.0, 102.0, 103.0, 110.0, 111.0, 112.0, 200.0, 201.0, 202.0])
     mask = np.ones(wave.size, dtype=bool)
@@ -666,7 +667,11 @@ def test_pixel_intervals_tile_the_data_and_stop_at_edges_and_gaps():
 def test_coverage_table_matches_a_direct_profile_integral():
     from scipy.special import ndtr
 
-    from jaxsedfit.preload import LINE_COVERAGE_FWHM_KMS, spectral_line_coverage_table, spectral_pixel_intervals
+    from jaxsedfit.context.spectral_data import (
+        LINE_COVERAGE_FWHM_KMS,
+        spectral_line_coverage_table,
+        spectral_pixel_intervals,
+    )
 
     wave = np.geomspace(4000.0, 6000.0, 1500)
     mask = np.ones(wave.size, dtype=bool)

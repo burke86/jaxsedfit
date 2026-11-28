@@ -216,7 +216,7 @@ constructing :class:`jaxsedfit.JAXSEDFit`:
    from dataclasses import replace
 
    from jaxsedfit import LineDefinition
-   from jaxsedfit.spectral_defaults import DEFAULT_LINE_PRIOR_ROWS
+   from jaxsedfit.spectral.defaults import DEFAULT_LINE_PRIOR_ROWS
 
    line_table = [LineDefinition.from_mapping(row) for row in DEFAULT_LINE_PRIOR_ROWS]
    line_table = [

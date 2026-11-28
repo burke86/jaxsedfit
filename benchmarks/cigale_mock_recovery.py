@@ -236,7 +236,7 @@ def _style():
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from jaxsedfit.mplstyle import style_path
+    from jaxsedfit.plotting.style import style_path
 
     plt.style.use(style_path())
     return plt

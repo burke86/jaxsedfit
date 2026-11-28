@@ -14,9 +14,9 @@ from jaxsedfit.config import (
     PhotometryData,
     serialize_config,
 )
-from jaxsedfit.core import JAXSEDFit
-from jaxsedfit.results import FitResult, PredictionResult
-from jaxsedfit.spectral_defaults import build_default_bal_components
+from jaxsedfit.fitting.core import JAXSEDFit
+from jaxsedfit.fitting.results import FitResult, PredictionResult
+from jaxsedfit.spectral.defaults import build_default_bal_components
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +29,7 @@ def _stub_active_model_sites(monkeypatch):
         "spectroscopy_reduced_chi2",
     }
     monkeypatch.setattr(
-        "jaxsedfit.core._trace_latent_values",
+        "jaxsedfit.fitting.core._trace_latent_values",
         lambda model, seed: {name: np.array(0.0) for name in names},
     )
 
@@ -63,14 +63,22 @@ def test_serialize_config_uses_custom_component_state_when_nested():
     assert component["__custom_component__"] is True
     assert component["name"] == "bal_nv"
     assert component["evaluate_ref"] == (
-        "jaxsedfit.spectral_model:gaussian_bal_optical_depth_component"
+        "jaxsedfit.spectral.model:gaussian_bal_optical_depth_component"
     )
     assert "evaluate" not in component
 
 
+def test_custom_component_refs_saved_before_the_package_split_still_load():
+    from jaxsedfit.spectral.custom_components import _callable_from_ref
+    from jaxsedfit.spectral.model import gaussian_bal_optical_depth_component
+
+    old_ref = "jaxsedfit.spectral_model:gaussian_bal_optical_depth_component"
+    assert _callable_from_ref(old_ref) is gaussian_bal_optical_depth_component
+
+
 def test_bal_custom_components_roundtrip_in_posterior_bundle(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "jaxsedfit.core.build_model_context",
+        "jaxsedfit.fitting.core.build_model_context",
         lambda config: SimpleNamespace(mw_ebv=0.03),
     )
     config = _minimal_config()
@@ -176,7 +184,7 @@ def test_prediction_result_labels_line_components_and_groups():
 
 
 def test_load_from_samples_roundtrip(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.03))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.03))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {
         "log_stellar_mass": np.array([10.0, 10.2, 10.4]),
@@ -218,7 +226,7 @@ def test_load_from_samples_roundtrip(monkeypatch, tmp_path):
 
 def test_nuts_geometry_diagnostics_roundtrip(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "jaxsedfit.core.build_model_context",
+        "jaxsedfit.fitting.core.build_model_context",
         lambda config: SimpleNamespace(mw_ebv=0.03),
     )
     fitter = JAXSEDFit(_minimal_config())
@@ -279,7 +287,7 @@ def test_nuts_geometry_diagnostics_roundtrip(monkeypatch, tmp_path):
 
 
 def test_top_level_load_from_samples_accepts_unique_directory(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.9])}
     fitter.predictive = {"pred_fluxes": np.array([[1.0]])}
@@ -292,7 +300,7 @@ def test_top_level_load_from_samples_accepts_unique_directory(monkeypatch, tmp_p
 
 
 def test_load_result_wraps_loaded_fitter(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
     fitter.predictive = {"pred_fluxes": np.array([[1.0], [1.2]])}
@@ -308,7 +316,7 @@ def test_load_result_wraps_loaded_fitter(monkeypatch, tmp_path):
 
 
 def test_top_level_load_result(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
     fitter.predictive = {"pred_fluxes": np.array([[1.0], [1.2]])}
@@ -321,7 +329,7 @@ def test_top_level_load_result(monkeypatch, tmp_path):
 
 
 def test_fit_result_save_delegates_to_fitter(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
     fitter.predictive = {"pred_fluxes": np.array([[1.0], [1.2]])}
@@ -334,7 +342,7 @@ def test_fit_result_save_delegates_to_fitter(monkeypatch, tmp_path):
 
 
 def test_fit_result_save_uses_captured_state(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
     fitter.predictive = {"pred_fluxes": np.array([[1.0], [1.2]])}
@@ -352,7 +360,7 @@ def test_fit_result_save_uses_captured_state(monkeypatch, tmp_path):
 
 
 def test_save_keeps_only_nuts_latent_samples(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {
         "log_stellar_mass": np.array([9.8, 10.0]),
@@ -378,7 +386,7 @@ def test_save_keeps_only_nuts_latent_samples(monkeypatch, tmp_path):
 
 
 def test_numeric_lists_use_compact_hdf5_datasets(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
 
@@ -401,7 +409,7 @@ def test_numeric_lists_use_compact_hdf5_datasets(monkeypatch, tmp_path):
 
 
 def test_load_from_samples_requires_unique_posterior_file(monkeypatch, tmp_path):
-    monkeypatch.setattr("jaxsedfit.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     (tmp_path / "a_samples.h5").write_bytes(b"")
     (tmp_path / "b_samples.h5").write_bytes(b"")
 

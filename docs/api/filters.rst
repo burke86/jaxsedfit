@@ -21,4 +21,4 @@ instrument, see :doc:`../filters`.
 Photometry from VizieR
 ----------------------
 
-.. autofunction:: jaxsedfit.vizier.query_vizier_sed
+.. autofunction:: jaxsedfit.data.vizier.query_vizier_sed

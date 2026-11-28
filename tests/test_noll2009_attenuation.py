@@ -9,17 +9,17 @@ import numpyro.distributions as dist
 import pytest
 
 from jaxsedfit.config import AGNConfig, EmissionLineTemplate, FeIITemplate, FilterCurve, FilterSet, GalaxyConfig
-from jaxsedfit.model import (
-    GRAHSP_BIATTENUATION_BREAK_A,
+from jaxsedfit.model.constants import GRAHSP_BIATTENUATION_BREAK_A
+from jaxsedfit.model.dust import (
     DustScreen,
     _apply_biattenuation,
     _attenuation_curve,
     _calzetti_k,
     _noll2009_attenuation_curve,
     _noll2009_bump_strength,
-    _project_fixed_cached_local_line_filters,
     _screen_magnitudes,
 )
+from jaxsedfit.model.photometry import _project_fixed_cached_local_line_filters
 from jaxsedfit.simulation import simulate, simulation_config
 
 jax.config.update("jax_enable_x64", True)
@@ -150,8 +150,8 @@ def fake_ssp(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 7, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
 
 
 def _config(attenuation_curve):

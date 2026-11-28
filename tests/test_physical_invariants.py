@@ -9,24 +9,17 @@ import numpy as np
 import pytest
 
 from jaxsedfit.config import FilterCurve
-from jaxsedfit.model import (
-    _apply_biattenuation,
-    _host_dl07_emission,
-    _host_dust_emission,
-    _powerlaw_jax,
-    _project_filters,
-    _redshift_to_obs,
-    _torus_component,
-)
-from jaxsedfit.preload import (
+from jaxsedfit.model.dust import _apply_biattenuation, _host_dl07_emission, _host_dust_emission
+from jaxsedfit.model.agn import _powerlaw_jax, _torus_component
+from jaxsedfit.model.photometry import _project_filters, _redshift_to_obs
+from jaxsedfit.context.bandpasses import (
     _build_filter_projection_matrices_for_redshift,
     _build_fixed_filter_projection_matrices,
-    _load_vendored_dale2014_templates,
-    _load_vendored_dl07_templates,
     _pack_loaded_filters,
     _pack_loaded_filters_jax,
     _prepare_loaded_filter,
 )
+from jaxsedfit.context.templates import _load_vendored_dale2014_templates, _load_vendored_dl07_templates
 
 
 def _smooth_filter(name: str, center: float, half_width: float, n: int = 257) -> FilterCurve:

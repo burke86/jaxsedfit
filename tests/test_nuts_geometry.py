@@ -10,7 +10,7 @@ from numpyro.handlers import reparam, scope, seed, substitute, trace
 from numpyro.infer import MCMC, NUTS
 from numpyro.infer.util import log_density
 
-from jaxsedfit.core import (
+from jaxsedfit.fitting.core import (
     _AdditivePivotReparam,
     _joint_dense_mass_blocks,
     _nuts_geometry_reparam_config,
@@ -18,12 +18,9 @@ from jaxsedfit.core import (
     _prepare_nuts_reparameterization,
     _remap_dense_mass_sites,
 )
-from jaxsedfit.inference import (
-    nuts_metric_diagnostics,
-    nuts_transition_diagnostics,
-)
+from jaxsedfit.fitting.inference import nuts_metric_diagnostics, nuts_transition_diagnostics
 from jaxsedfit.config import InferenceConfig
-from jaxsedfit.model import _spectrum_continuum_log_pivot
+from jaxsedfit.model.joint_spectrum import _spectrum_continuum_log_pivot
 
 
 def _pivoted_scalar_model():
@@ -433,7 +430,7 @@ def test_additive_pivot_reparam_rejects_observed_sites():
 
 
 def test_deferred_nuts_postprocessing_matches_numpyro():
-    from jaxsedfit.core import _defer_nuts_postprocessing, _postprocess_nuts_draws
+    from jaxsedfit.fitting.core import _defer_nuts_postprocessing, _postprocess_nuts_draws
 
     def model():
         scale = numpyro.sample("scale", dist.LogNormal(0.0, 0.5))
@@ -474,7 +471,7 @@ def _toy_potential_model():
 def test_callback_potential_matches_value_and_gradient():
     from numpyro.infer.util import initialize_model
 
-    from jaxsedfit.core import _callback_potential
+    from jaxsedfit.fitting.core import _callback_potential
 
     info = initialize_model(jax.random.PRNGKey(0), _toy_potential_model())
     z = info.param_info.z
@@ -492,7 +489,11 @@ def test_callback_potential_matches_value_and_gradient():
 def test_callback_gradient_nuts_matches_plain_nuts():
     from numpyro.infer.initialization import init_to_uniform
 
-    from jaxsedfit.core import _defer_nuts_postprocessing, _postprocess_nuts_draws, _use_callback_gradient
+    from jaxsedfit.fitting.core import (
+        _defer_nuts_postprocessing,
+        _postprocess_nuts_draws,
+        _use_callback_gradient,
+    )
 
     rng_key = jax.random.PRNGKey(1)
 

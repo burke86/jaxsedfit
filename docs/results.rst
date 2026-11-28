@@ -58,7 +58,7 @@ Plots
 
 ``plot_sed`` overlays the observed and model photometry on the total model and its
 components: the host, host dust, AGN disk, torus, emission lines, Fe II and Balmer
-continuum. ``jaxsedfit.plotting.plot_fit_sed(fitter, output_path=...)`` does the
+continuum. ``jaxsedfit.plotting.sed.plot_fit_sed(fitter, output_path=...)`` does the
 same as a function. The component spectra are computed the first time a plot or
 prediction needs them.
 

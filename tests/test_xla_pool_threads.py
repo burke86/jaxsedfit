@@ -15,7 +15,7 @@ _SCRIPT = textwrap.dedent(
     import jax, jax.numpy as jnp, numpy as np
     import numpyro, numpyro.distributions as dist
     from numpyro.infer import MCMC, NUTS, init_to_uniform
-    from jaxsedfit.core import _use_callback_gradient
+    from jaxsedfit.fitting.core import _use_callback_gradient
 
     n, k = 64, 8
     rng = np.random.default_rng(0)

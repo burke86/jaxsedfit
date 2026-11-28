@@ -1,7 +1,7 @@
 """Chimera stellar-mass, AGN luminosity and SFR validation with batched MAP fits.
 
 Fits the luminosity-stratified Chimera sample (COSMOS galaxies + SDSS quasars,
-binned by the true injected AGN luminosity) with ``jaxsedfit.batched``, plots
+binned by the true injected AGN luminosity) with ``jaxsedfit.fitting.batched``, plots
 the residuals of stellar mass, AGN bolometric luminosity and SFR against their
 true values in each luminosity bin, and gates the per-bin outlier fraction and
 RMS against ``chimera_validation_thresholds.json``.
@@ -96,7 +96,7 @@ def _bin_label(lo: float, hi: float) -> str:
 def make_sample(args) -> int:
     from astropy.io import fits
 
-    from jaxsedfit.benchmark import CHIMERA_FILTER_NAMES
+    from jaxsedfit.validation.chimera import CHIMERA_FILTER_NAMES
 
     column_map = {"spitzer.irac.I1": "IRAC1", "spitzer.irac.I2": "IRAC2"}
     data_dir = Path(args.data_dir)
@@ -193,7 +193,7 @@ def _configs(rows, dsps_ssp_fn, steps, learning_rate, spectra=None):
     import numpyro.distributions as dist
 
     from jaxsedfit import SpectroscopyData
-    from jaxsedfit.benchmark import build_chimera_fit_config
+    from jaxsedfit.validation.chimera import build_chimera_fit_config
 
     configs = []
     for row in rows:
@@ -308,7 +308,7 @@ def plot_results(results, metrics, name, path: Path) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
 
-    from jaxsedfit.mplstyle import style_path
+    from jaxsedfit.plotting.style import style_path
 
     plt.style.use(style_path())
     q = QUANTITIES[name]

@@ -14,15 +14,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from jaxsedfit.config import EmissionLineTemplate, FeIITemplate
-from jaxsedfit.model import (
-    _apply_biattenuation,
-    _attenuation_curve,
-    _balmer_continuum_jax,
-    _line_gaussians,
-    _powerlaw_jax,
-    _torus_component,
-)
-from jaxsedfit.preload import _TEMPLATE_CACHE, _load_templates
+from jaxsedfit.model.dust import _apply_biattenuation, _attenuation_curve
+from jaxsedfit.model.agn import _balmer_continuum_jax, _powerlaw_jax, _torus_component
+from jaxsedfit.model.line_profiles import _line_gaussians
+from jaxsedfit.context.templates import _TEMPLATE_CACHE, _load_templates
 
 
 GRAHSP_COMMIT = "7d35f5232ac9918a785e8dfe75dff693ab246daf"

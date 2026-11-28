@@ -6,7 +6,7 @@ import numpyro.distributions as dist
 import pytest
 from numpyro.infer import Predictive
 
-from jaxsedfit.batched import BatchedInputs, make_batched_predictive, map_draws, trim_padding
+from jaxsedfit.fitting.batched import BatchedInputs, make_batched_predictive, map_draws, trim_padding
 
 
 def toy_model(wave, flux, scale, z_qso):
@@ -68,7 +68,7 @@ def test_trim_padding_only_trims_pixel_axes():
 def test_host_basis_cache_keeps_only_recent_grids(monkeypatch):
     from types import SimpleNamespace
 
-    import jaxsedfit.preload as preload
+    import jaxsedfit.context.ssp as preload
 
     monkeypatch.setattr(preload, "_HOST_BASIS_CACHE", {})
     monkeypatch.setattr(preload, "_HOST_BASIS_CACHE_SIZE", 3)

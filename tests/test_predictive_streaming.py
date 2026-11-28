@@ -8,8 +8,8 @@ import numpyro.distributions as dist
 import pytest
 from numpyro.infer import Predictive
 
-from jaxsedfit.core import JAXSEDFit
-from jaxsedfit.results import _FitState
+from jaxsedfit.fitting.core import JAXSEDFit
+from jaxsedfit.fitting.results import _FitState
 
 
 def _bare_fitter(samples, *, seed=3):
@@ -32,7 +32,7 @@ def _small_model(context, *, include_components=False, force_component_fluxes=Fa
 def test_streamed_predictive_matches_numpyro_bulk_prediction(monkeypatch):
     samples = {"theta": np.asarray([0.5, 1.5, -2.0])}
     fitter = _bare_fitter(samples, seed=11)
-    monkeypatch.setattr("jaxsedfit.core.grahsp_photometric_model", _small_model)
+    monkeypatch.setattr("jaxsedfit.fitting.core.grahsp_photometric_model", _small_model)
     monkeypatch.setattr(
         fitter,
         "_predictive_return_sites",
@@ -85,7 +85,7 @@ def test_streamed_predictive_calls_numpyro_once_per_draw(monkeypatch):
                 "sed_chi2": theta**2,
             }
 
-    monkeypatch.setattr("jaxsedfit.core.Predictive", FakePredictive)
+    monkeypatch.setattr("jaxsedfit.fitting.core.Predictive", FakePredictive)
 
     prediction = fitter.predict(kind="photometry")
 
@@ -122,7 +122,7 @@ def test_single_draw_prediction_preserves_unsplit_rng_key(monkeypatch):
             observed_keys.append(np.asarray(rng_key))
             return {"pred_fluxes": np.asarray(self.posterior_samples["theta"])[:, None]}
 
-    monkeypatch.setattr("jaxsedfit.core.Predictive", FakePredictive)
+    monkeypatch.setattr("jaxsedfit.fitting.core.Predictive", FakePredictive)
 
     fitter.predict(kind="photometry")
 

@@ -19,13 +19,11 @@ from jaxsedfit.config import (
     Observation,
     PhotometryData,
 )
-from jaxsedfit.model import (
-    _cigale_nebular_correction,
-    _flux_conserving_line_gaussians,
-    _trilinear_nebular_grid,
-    grahsp_photometric_model,
-)
-from jaxsedfit.preload import _load_nebular_templates_jax, build_model_context
+from jaxsedfit.model.nebular import _cigale_nebular_correction, _trilinear_nebular_grid
+from jaxsedfit.model.line_profiles import _flux_conserving_line_gaussians
+from jaxsedfit.model.sed import grahsp_photometric_model
+from jaxsedfit.context.nebular import _load_nebular_templates_jax
+from jaxsedfit.context.build import build_model_context
 
 
 REFERENCE = Path(__file__).parent / "fixtures" / "cigale_v2025_1_nebular_reference.npz"
@@ -59,9 +57,9 @@ def _patch_ssp(monkeypatch):
         ssp_wave = np.array([100.0, 500.0, 900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 6))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._HOST_BASIS_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._HOST_BASIS_CACHE", {})
 
 
 def test_nebular_config_validates_escape_and_dust_fraction():
@@ -345,7 +343,8 @@ def test_fixed_nebular_line_profile_skips_dynamic_gaussian(monkeypatch):
     def _raise_if_called(*args, **kwargs):
         raise AssertionError("Fixed nebular line profile should skip dynamic Gaussian construction.")
 
-    monkeypatch.setattr("jaxsedfit.model._flux_conserving_line_gaussians", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.line_profiles._flux_conserving_line_gaussians", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.nebular._flux_conserving_line_gaussians", _raise_if_called)
     tr = trace(seed(lambda: grahsp_photometric_model(context, include_components=True), 4)).get_trace()
 
     assert np.any(np.asarray(tr["nebular_lines_rest_sed"]["value"]) > 0.0)

@@ -1,18 +1,15 @@
 import numpy as np
 import numpyro.distributions as dist
 
-from jaxsedfit.spectral_contract import (
+from jaxsedfit.spectral.contract import (
     LineDefinition,
     fwhm_kms_from_sigma_ln,
     gaussian_flambda_flux_erg_s_cm2,
     line_component_metadata,
     normalize_line_definitions,
 )
-from jaxsedfit.spectral_custom_components import (
-    SpectralComponentSpec,
-    split_spectral_components,
-)
-from jaxsedfit.spectral_model import build_tied_line_meta_from_linelist
+from jaxsedfit.spectral.custom_components import SpectralComponentSpec, split_spectral_components
+from jaxsedfit.spectral.model import build_tied_line_meta_from_linelist
 from jaxsedfit import FitConfig, Observation, SpectroscopyData, SpectrumConfig
 
 

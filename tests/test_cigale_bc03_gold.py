@@ -16,10 +16,11 @@ import numpy as np
 import pytest
 from numpyro import handlers
 
-import jaxsedfit.preload as preload
+import jaxsedfit.context.ssp as preload
 from jaxsedfit.config import AGNConfig, FilterCurve, FilterSet, GalaxyConfig, NebularConfig
-from jaxsedfit.model import _build_delayed_host
-from jaxsedfit.preload import _lnu_lsun_per_hz_to_llambda_w_per_a_np, build_model_context
+from jaxsedfit.model.stellar import _build_delayed_host
+from jaxsedfit.context.ssp import _lnu_lsun_per_hz_to_llambda_w_per_a_np
+from jaxsedfit.context.build import build_model_context
 from jaxsedfit.simulation import simulation_config
 
 jax.config.update("jax_enable_x64", True)

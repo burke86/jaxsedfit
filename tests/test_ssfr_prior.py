@@ -9,8 +9,9 @@ import pytest
 from jaxsedfit.config import AGNConfig, EmissionLineTemplate, FeIITemplate, FilterCurve, FilterSet, GalaxyConfig
 from numpyro import handlers
 
-from jaxsedfit.model import _build_delayed_host, _burst_ssfr_per_yr, _delayed_ssfr_age_product, _solve_delayed_x
-from jaxsedfit.preload import build_model_context
+from jaxsedfit.model.stellar import _build_delayed_host
+from jaxsedfit.model.sfh import _burst_ssfr_per_yr, _delayed_ssfr_age_product, _solve_delayed_x
+from jaxsedfit.context.build import build_model_context
 from jaxsedfit.simulation import simulate, simulation_config
 
 jax.config.update("jax_enable_x64", True)
@@ -25,8 +26,8 @@ def fake_ssp(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 7, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
 
 
 def _config(sfh_prior="ssfr_uniform", host_sfh_model="delayed", ssfr_prior_range=(-13.0, -8.0)):
