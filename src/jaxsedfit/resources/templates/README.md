@@ -36,7 +36,8 @@ The `dale2014/` subdirectory has its own provenance note.
     rest wavelength [A] and f_lambda [erg/s/cm2/A]; 106 km/s pixels.
   - How they are combined and normalized: `_load_vendored_feii_template` in
     `preload.py` and the Fe II template section of `docs/agn.rst`.
-  - License: PyQSOFit is distributed under GPL-3.0. jaxqsofit ships no
-    license file. The templates themselves are published literature data;
-    whether their redistribution here is compatible with the jaxsedfit
-    license has not been checked and should be before a release.
+  - License: PyQSOFit is distributed under GPL-3.0; jaxqsofit ships no
+    license file. Local license copy:
+    [GPL-3.0.txt](../../../../LICENSES/GPL-3.0.txt); notice in
+    [THIRD_PARTY_NOTICES.md](../../../../LICENSES/THIRD_PARTY_NOTICES.md).
+    CeCILL v2 (Article 5.3.4) allows combination with GPL code.

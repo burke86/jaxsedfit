@@ -393,3 +393,16 @@ def test_extrapolated_feii_equals_the_in_spectrum_feii_it_replaces(monkeypatch):
     inside = _joint_feii_band_fluxes(monkeypatch, (1800.0, 5000.0), log_ratio)
     assert inside["red_band"][1] == pytest.approx(0.0, abs=1.0e-12 * abs(inside["red_band"][0]))
     assert outside["red_band"][1] == pytest.approx(inside["red_band"][0], rel=1.0e-6)
+
+
+def test_gpl_license_text_and_notice_ship_with_the_vendored_feii_files():
+    from pathlib import Path
+
+    licenses = Path(__file__).resolve().parents[1] / "LICENSES"
+    gpl = licenses / "GPL-3.0.txt"
+    # The canonical text from https://www.gnu.org/licenses/gpl-3.0.txt.
+    assert sha256(gpl.read_bytes()).hexdigest() == "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    notice = (licenses / "THIRD_PARTY_NOTICES.md").read_text()
+    section = notice[notice.index("## Fe II template (PyQSOFit / jaxqsofit)"):]
+    for text in ("fe_uv.txt", "fe_optical.txt", "GPL-3.0", "[GPL-3.0.txt](GPL-3.0.txt)", "5.3.4"):
+        assert text in section, text
