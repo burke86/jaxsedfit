@@ -54,10 +54,11 @@ Wilkes (2001) below 2200 Å, Salviander et al. (2007) at 2200–3090 Å
 (extrapolated under Mg II) and Tsuzuki et al. (2006) at 3090–3500 Å, and the
 optical template of Boroson & Green (1992) at 3686–7484 Å. Both files give
 rest-frame f\ :sub:`λ` of I Zw 1 in erg s\ :sup:`−1` cm\ :sup:`−2` Å\ :sup:`−1`
-on 103.6 km/s pixels. As in jaxqsofit, negative values are set to zero and the
-template is zero between the two pieces. Unlike jaxqsofit, which scales each
-piece to its own 99th percentile, the two pieces keep the files' relative flux
-scale. The SED-scale Fe II and the spectral Fe II of joint fits use the same
+on 103.6 km/s pixels. As in jaxqsofit, negative values are set to zero. The
+files have no Fe II at 3500–3686 Å; unlike jaxqsofit, which leaves that gap
+empty, jaxsedfit fills it with a straight line in f\ :sub:`λ` from the last UV
+pixel to the first optical pixel. jaxqsofit also scales each piece to its own
+99th percentile; here the two pieces keep the files' relative flux scale. The SED-scale Fe II and the spectral Fe II of joint fits use the same
 template.
 In joint fits, photometric bands outside the spectrum get the same fitted
 spectral Fe II as the spectrum (with its optical-to-UV ratio, width and shift),

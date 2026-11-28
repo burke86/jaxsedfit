@@ -96,12 +96,26 @@ def test_default_template_is_the_native_composite_with_one_common_scale():
     scale = FEII_OPTICAL_BAND_MEAN / _band_mean(op_wave, op_flux, *FEII_OPTICAL_BAND_A)
     np.testing.assert_allclose(np.interp(uv_wave, wave, flux), scale * uv_flux, rtol=1.0e-12, atol=0.0)
     np.testing.assert_allclose(np.interp(op_wave, wave, flux), scale * op_flux, rtol=1.0e-12, atol=0.0)
-    # No flux between the two pieces (jaxqsofit interpolates each with left=right=0).
-    gap = (wave > uv_wave[-1]) & (wave < op_wave[0])
-    assert np.any(gap)
-    assert np.all(flux[gap] == 0.0)
     assert wave[0] == pytest.approx(uv_wave[0], rel=1.0e-12)
     assert wave[-1] == pytest.approx(op_wave[-1], rel=1.0e-12)
+
+
+def test_gap_between_the_pieces_is_filled_by_linear_interpolation():
+    """3500-3686 A: f_lambda runs linearly from the last UV pixel to the first optical pixel."""
+    templates = _default_templates()
+    wave, flux = templates.feii_wave, templates.feii_lumin
+    uv_wave, uv_flux, op_wave, op_flux = _native_pieces()
+    scale = FEII_OPTICAL_BAND_MEAN / _band_mean(op_wave, op_flux, *FEII_OPTICAL_BAND_A)
+    gap = (wave > uv_wave[-1]) & (wave < op_wave[0])
+    assert np.count_nonzero(gap) > 10
+    expected = scale * np.interp(wave[gap], [uv_wave[-1], op_wave[0]], [uv_flux[-1], op_flux[0]])
+    np.testing.assert_allclose(flux[gap], expected, rtol=1.0e-12, atol=0.0)
+    assert np.all(flux[gap] > 0.0)
+    # Continuous: no step at either end of the gap larger than one interpolation step.
+    edges = np.flatnonzero(gap)
+    joined = flux[edges[0] - 1: edges[-1] + 2]
+    step = scale * abs(uv_flux[-1] - op_flux[0]) * np.max(np.diff(wave[edges[0] - 1: edges[-1] + 2])) / (op_wave[0] - uv_wave[-1])
+    assert np.max(np.abs(np.diff(joined))) <= step * (1.0 + 1.0e-9)
 
 
 def test_feii_norm_keeps_its_optical_meaning():
@@ -164,7 +178,8 @@ def test_shared_amplitude_matches_jaxqsofit_separate_pieces():
     combined, separate = np.asarray(combined), np.asarray(separate)
     # jaxqsofit cuts each broadened piece at the end of its own grid, so it
     # drops the broadened wings that spill into the 3500-3686 A gap; the
-    # combined template keeps them. Away from the gap the two agree.
+    # combined template keeps them and adds the linear bridge across the gap.
+    # Away from the gap the two agree.
     away = (wave < 3400.0) | (wave > 3800.0)
     assert np.max(np.abs(combined - separate)[away]) < 2.0e-3 * np.max(separate)
     assert np.all(combined[~away] >= separate[~away] - 2.0e-3 * np.max(separate))

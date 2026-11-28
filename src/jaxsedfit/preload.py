@@ -1024,7 +1024,9 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     O1 (4400-4700 A), is 4.0 (Tsuzuki et al. measure 1.6 for I Zw 1 without
     and 3.0 with an intrinsic-extinction correction). The two pieces are
     joined on one grid (UV pixels, pixels at the UV spacing across the
-    3500-3686 A gap, optical pixels); the UV/optical split at
+    3500-3686 A gap, optical pixels). The files have no Fe II in that gap;
+    there the template is a straight line in f_lambda from the last UV pixel
+    to the first optical pixel. The UV/optical split at
     FEII_UV_OPTICAL_SPLIT_A (3600 A) falls in the gap. Both pieces are then
     multiplied by one common factor so the template's mean over
     FEII_OPTICAL_BAND_A is FEII_OPTICAL_BAND_MEAN, so the amplitude keeps its
@@ -1054,7 +1056,11 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     gap_wave = 10.0 ** (uv_log_wave[-1] + step * np.arange(1, n_gap + 1))
     gap_wave = gap_wave[gap_wave < op_wave[0]]
     wave = np.concatenate([uv_wave, gap_wave, op_wave])
-    flux = np.concatenate([uv_flux, np.zeros_like(gap_wave), op_flux])
+    # The files leave 3500-3686 A empty. Fill it with a straight line in
+    # f_lambda from the last UV pixel to the first optical pixel: no features
+    # are invented and the template stays continuous.
+    gap_flux = np.interp(gap_wave, [uv_wave[-1], op_wave[0]], [uv_flux[-1], op_flux[0]])
+    flux = np.concatenate([uv_flux, gap_flux, op_flux])
     lo, hi = FEII_OPTICAL_BAND_A
     band = np.union1d(wave[(wave > lo) & (wave < hi)], [lo, hi])
     band_mean = float(np.trapezoid(np.interp(band, wave, flux), band) / (hi - lo))
