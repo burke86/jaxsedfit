@@ -53,7 +53,13 @@ def _native_pieces():
     uv_wave, uv_flux = 10.0 ** uv[:, 0], np.maximum(uv[:, 1], 0.0)
     op_wave, op_flux = 10.0 ** op[:, 0], np.maximum(op[:, 1], 0.0)
     keep = (op_wave > 3686.0) & (op_wave < 7484.0)
-    return uv_wave, uv_flux, op_wave[keep], op_flux[keep]
+    return uv_wave, uv_flux, _air_to_vacuum(op_wave[keep]), op_flux[keep]
+
+
+def _air_to_vacuum(wave_air):
+    """Air to vacuum wavelength [A] (Morton 2000, the SDSS / IAU convention)."""
+    sigma2 = (1.0e4 / np.asarray(wave_air, dtype=float)) ** 2
+    return wave_air * (1.0 + 8.34254e-5 + 2.406147e-2 / (130.0 - sigma2) + 1.5998e-4 / (38.9 - sigma2))
 
 
 def _band_mean(wave, flux, lo, hi):
@@ -118,6 +124,26 @@ def test_gap_between_the_pieces_is_filled_by_linear_interpolation():
     assert np.max(np.abs(np.diff(joined))) <= step * (1.0 + 1.0e-9)
 
 
+def test_optical_piece_is_converted_from_air_to_vacuum():
+    """Boroson & Green (1992) is in air; the UV piece and the line table are in vacuum."""
+    templates = _default_templates()
+    wave, flux = templates.feii_wave, templates.feii_lumin
+    op = np.genfromtxt(str(_resource("fe_optical.txt")))
+    op_air = 10.0 ** op[:, 0]
+    op_air = op_air[(op_air > 3686.0) & (op_air < 7484.0)]
+    red = wave >= _air_to_vacuum(op_air[0]) * (1.0 - 1.0e-12)
+    np.testing.assert_allclose(wave[red], _air_to_vacuum(op_air), rtol=1.0e-12)
+    # About 84 km/s at 4500 A.
+    shift_kms = 299792.458 * (_air_to_vacuum(4500.0) / 4500.0 - 1.0)
+    assert shift_kms == pytest.approx(84.0, abs=1.0)
+    # The Fe II multiplet 42 line at 5169.03 A (air) peaks at its vacuum wavelength, 5170.47 A.
+    window = (wave > 5150.0) & (wave < 5190.0)
+    i = np.argmax(flux[window])
+    w, f = wave[window][i - 1 : i + 2], flux[window][i - 1 : i + 2]
+    peak = w[1] + 0.5 * (f[0] - f[2]) / (f[0] - 2.0 * f[1] + f[2]) * 0.5 * (w[2] - w[0])
+    assert 299792.458 * (peak / 5170.47 - 1.0) == pytest.approx(0.0, abs=20.0)
+
+
 def test_feii_norm_keeps_its_optical_meaning():
     templates = _default_templates()
     # The previous default template had this mean over 4434-4684 A.
@@ -136,11 +162,11 @@ def test_template_keeps_the_native_uv_to_optical_flux_ratio():
     ratio = _band_mean(templates.feii_wave, templates.feii_lumin, 2200.0, 3090.0) / FEII_OPTICAL_BAND_MEAN
     assert ratio == pytest.approx(expected_ratio, rel=1.0e-10)
     # Mean f_lambda over 2200-3090 A over the mean over 4434-4684 A in the raw files.
-    assert ratio == pytest.approx(2.2154, rel=1.0e-4)
+    assert ratio == pytest.approx(2.2133, rel=1.0e-4)
     # Tsuzuki et al. (2006) bands U1 (2200-2660 A) and O1 (4400-4700 A), integrated fluxes.
     u1 = _band_mean(templates.feii_wave, templates.feii_lumin, 2200.0, 2660.0) * 460.0
     o1 = _band_mean(templates.feii_wave, templates.feii_lumin, 4400.0, 4700.0) * 300.0
-    assert u1 / o1 == pytest.approx(4.014, rel=1.0e-3)
+    assert u1 / o1 == pytest.approx(4.006, rel=1.0e-3)
 
 
 def test_uv_optical_split_falls_between_the_two_pieces():

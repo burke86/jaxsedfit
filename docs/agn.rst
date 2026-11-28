@@ -57,7 +57,10 @@ rest-frame f\ :sub:`λ` of I Zw 1 in erg s\ :sup:`−1` cm\ :sup:`−2` Å\ :sup
 on 103.6 km/s pixels. As in jaxqsofit, negative values are set to zero. The
 files have no Fe II at 3500–3686 Å; unlike jaxqsofit, which leaves that gap
 empty, jaxsedfit fills it with a straight line in f\ :sub:`λ` from the last UV
-pixel to the first optical pixel. jaxqsofit also scales each piece to its own
+pixel to the first optical pixel. The Boroson & Green (1992) wavelengths are in
+air and the UV piece is in vacuum, as are the line table and SDSS spectra;
+jaxsedfit converts the optical piece to vacuum (Morton 2000), a shift of about
++84 km/s that jaxqsofit does not apply. jaxqsofit also scales each piece to its own
 99th percentile; here the two pieces keep the files' relative flux scale. The SED-scale Fe II and the spectral Fe II of joint fits use the same
 template.
 In joint fits, photometric bands outside the spectrum get the same fitted
@@ -75,7 +78,7 @@ strength as before, and the amplitude priors are unchanged.
 
 At ``log_feii_op_over_uv = 0``:
 
-- the mean f\ :sub:`λ` over 2200–3090 Å is 2.22 times the mean over
+- the mean f\ :sub:`λ` over 2200–3090 Å is 2.21 times the mean over
   4434–4684 Å (the earlier default template: 11.2);
 - the integrated Fe II flux in the bands of Tsuzuki et al. (2006),
   U1 (2200–2660 Å) over O1 (4400–4700 Å), is 4.0. Tsuzuki et al. measure 1.6

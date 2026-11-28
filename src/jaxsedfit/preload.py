@@ -1016,10 +1016,11 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     ``fe_optical.txt`` (Boroson & Green 1992) are unchanged copies of the
     jaxqsofit / PyQSOFit files: log10 rest wavelength [A] and f_lambda
     [erg/s/cm2/A], both I Zw 1 Fe II spectra. As in jaxqsofit, negative values
-    are clipped and the optical piece is kept at 3686-7484 A. Unlike
+    are clipped and the optical piece is kept at 3686-7484 A (air); its air
+    wavelengths are then converted to vacuum, about +84 km/s. Unlike
     jaxqsofit, which rescales each piece to its own 99th percentile, the two
     pieces keep their native relative flux scale: the mean f_lambda over
-    2200-3090 A is 2.22 times the mean over 4434-4684 A, and the integrated
+    2200-3090 A is 2.21 times the mean over 4434-4684 A, and the integrated
     Fe II flux ratio in the Tsuzuki et al. (2006) bands, U1 (2200-2660 A) over
     O1 (4400-4700 A), is 4.0 (Tsuzuki et al. measure 1.6 for I Zw 1 without
     and 3.0 with an intrinsic-extinction correction). The two pieces are
@@ -1051,6 +1052,10 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     op_flux = np.maximum(np.asarray(op[:, 1], dtype=float), 0.0)
     keep = (op_wave > _FEII_OPTICAL_PIECE_RANGE_A[0]) & (op_wave < _FEII_OPTICAL_PIECE_RANGE_A[1])
     op_wave, op_flux = op_wave[keep], op_flux[keep]
+    # Boroson & Green (1992) wavelengths are in air; the UV piece, the line
+    # table and SDSS spectra are in vacuum. Air to vacuum (Morton 2000).
+    sigma2 = (1.0e4 / op_wave) ** 2
+    op_wave = op_wave * (1.0 + 8.34254e-5 + 2.406147e-2 / (130.0 - sigma2) + 1.5998e-4 / (38.9 - sigma2))
     step = float(np.median(np.diff(uv_log_wave)))
     n_gap = int(np.floor((np.log10(op_wave[0]) - uv_log_wave[-1]) / step))
     gap_wave = 10.0 ** (uv_log_wave[-1] + step * np.arange(1, n_gap + 1))

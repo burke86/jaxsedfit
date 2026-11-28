@@ -34,6 +34,8 @@ The `dale2014/` subdirectory has its own provenance note.
     keeps their relative scale (see `docs/agn.rst`).
   - `fe_optical.txt`: Boroson & Green (1992) optical template. Columns: log10
     rest wavelength [A] and f_lambda [erg/s/cm2/A]; 106 km/s pixels.
+    Wavelengths in air (Fe II peaks sit at their air wavelengths); jaxsedfit
+    converts them to vacuum when loading.
   - How they are combined and normalized: `_load_vendored_feii_template` in
     `preload.py` and the Fe II template section of `docs/agn.rst`.
   - License: PyQSOFit is distributed under GPL-3.0; jaxqsofit ships no
