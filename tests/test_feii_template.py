@@ -298,3 +298,83 @@ def test_inline_template_arrays_are_still_accepted_under_any_name(monkeypatch):
     )
     context = build_model_context(cfg)
     np.testing.assert_array_equal(context.templates.feii_wave, [1000.0, 2000.0])
+
+
+_JOINT_Z = 1.0
+_JOINT_BANDS_REST = {"uv_band": (2400.0, 2600.0), "red_band": (4450.0, 4650.0)}
+
+
+def _joint_feii_config(spec_rest):
+    from jaxsedfit.config import (
+        FilterCurve,
+        FitConfig,
+        GalaxyConfig,
+        InferenceConfig,
+        LikelihoodConfig,
+        Observation,
+        PhotometryData,
+        SpectroscopyData,
+    )
+
+    curves = []
+    for name, (lo, hi) in _JOINT_BANDS_REST.items():
+        wave = np.linspace(lo * (1 + _JOINT_Z) - 1.0, hi * (1 + _JOINT_Z) + 1.0, 600)
+        trans = ((wave >= lo * (1 + _JOINT_Z)) & (wave <= hi * (1 + _JOINT_Z))).astype(float)
+        curves.append(FilterCurve(name=name, wave=wave.tolist(), transmission=trans.tolist()))
+    spec_wave = np.geomspace(*spec_rest, 400) * (1.0 + _JOINT_Z)
+    return FitConfig(
+        observation=Observation(object_id="obj", redshift=_JOINT_Z),
+        photometry=PhotometryData(filter_names=list(_JOINT_BANDS_REST), fluxes=[1.0] * 2, errors=[0.1] * 2),
+        filters=FilterSet(curves=curves),
+        galaxy=GalaxyConfig(dsps_ssp_fn="fake_feii_extrapolation.h5", n_wave=512, fit_host=False),
+        agn=AGNConfig(fit_lines=False, use_smart_line_priors=False, fit_feii=True, fit_balmer_continuum=False),
+        likelihood=LikelihoodConfig(variability_uncertainty=False, fit_spectrum_scale=False),
+        spectroscopy=SpectroscopyData(
+            wave_obs=spec_wave.tolist(),
+            fluxes=np.full(spec_wave.size, 0.1).tolist(),
+            errors=np.full(spec_wave.size, 0.02).tolist(),
+            instrument="sdss",
+        ),
+        inference=InferenceConfig(map_steps=2),
+    )
+
+
+def _joint_feii_band_fluxes(monkeypatch, spec_rest, log_op_over_uv):
+    _patch_ssp(monkeypatch)
+    _TEMPLATE_CACHE.clear()
+    context = build_model_context(_joint_feii_config(spec_rest))
+    data = {
+        **_fixed_component_data(),
+        "spectral_feii_norm": np.array(0.01),
+        "spectral_feii_fwhm": np.array(3000.0),
+        "spectral_feii_shift": np.array(0.0),
+        "spectral_feii_log_op_over_uv": np.array(log_op_over_uv),
+    }
+    tr = _deterministic_trace(context, data)
+    index = list(_JOINT_BANDS_REST)
+    covered = _site(tr, "spectral_feii_photometry")
+    extrapolated = _site(tr, "spectral_extrapolated_feii_photometry")
+    return {name: (covered[i], extrapolated[i]) for i, name in enumerate(index)}
+
+
+def test_extrapolated_optical_feii_follows_the_fitted_optical_to_uv_ratio(monkeypatch):
+    """Fe II outside the spectrum gets the same exp(log_op_over_uv) as Fe II inside it."""
+    uv_only = (1800.0, 3400.0)
+    base = _joint_feii_band_fluxes(monkeypatch, uv_only, 0.0)
+    doubled = _joint_feii_band_fluxes(monkeypatch, uv_only, np.log(2.0))
+    # The red band is outside the spectrum: all its spectral Fe II is extrapolated.
+    assert base["red_band"][0] == pytest.approx(0.0, abs=1.0e-12 * abs(base["red_band"][1]))
+    assert base["red_band"][1] > 0.0
+    assert doubled["red_band"][1] / base["red_band"][1] == pytest.approx(2.0, rel=1.0e-6)
+    # The UV band is inside the spectrum and on the UV side of the split.
+    assert base["uv_band"][1] == pytest.approx(0.0, abs=1.0e-12 * abs(base["uv_band"][0]))
+    assert doubled["uv_band"][0] == pytest.approx(base["uv_band"][0], rel=1.0e-9)
+
+
+def test_extrapolated_feii_equals_the_in_spectrum_feii_it_replaces(monkeypatch):
+    """Same state, same band: extrapolated Fe II equals the Fe II when the spectrum covers the band."""
+    log_ratio = np.log(1.7)
+    outside = _joint_feii_band_fluxes(monkeypatch, (1800.0, 3400.0), log_ratio)
+    inside = _joint_feii_band_fluxes(monkeypatch, (1800.0, 5000.0), log_ratio)
+    assert inside["red_band"][1] == pytest.approx(0.0, abs=1.0e-12 * abs(inside["red_band"][0]))
+    assert outside["red_band"][1] == pytest.approx(inside["red_band"][0], rel=1.0e-6)

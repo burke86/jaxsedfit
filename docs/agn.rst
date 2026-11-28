@@ -59,6 +59,9 @@ template is zero between the two pieces. Unlike jaxqsofit, which scales each
 piece to its own 99th percentile, the two pieces keep the files' relative flux
 scale. The SED-scale Fe II and the spectral Fe II of joint fits use the same
 template.
+In joint fits, photometric bands outside the spectrum get the same fitted
+spectral Fe II as the spectrum (with its optical-to-UV ratio, width and shift),
+as the extrapolated emission lines do.
 
 Both pieces share one amplitude, one width and one velocity shift. The optical
 piece (redward of 3600 Å rest, inside the gap between the pieces) is
