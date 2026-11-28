@@ -207,7 +207,10 @@ class GalaxyConfig:
     ``ssp_imf`` and ``ssp_metallicity_coordinate`` describe the already-built
     library at ``dsps_ssp_fn``; they do not regenerate or transform that file.
     The IMF declaration selects the matching stellar surviving-mass
-    calibration used to convert between formed and surviving mass.
+    calibration used to convert between formed and surviving mass. That DSPS
+    calibration follows FSPS. An SSP file built from another library (for
+    example BC03) can carry its own ``ssp_surviving_mstar`` dataset, shape
+    (n_met, n_age), which then replaces the IMF calibration.
     """
     fit_host: bool = True
     fit_host_kinematics: bool = False

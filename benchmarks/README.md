@@ -72,3 +72,25 @@ Each spectrum is the host spectrum plus the quasar's SDSS DR7 spectrum times the
 ```bash
 python benchmarks/make_chimera_spectra_sample.py --chimeras-dir <chimeras build directory with chimeras-spectra.fits>
 ```
+
+## CIGALE mock recovery
+
+`cigale_mock_recovery.py` checks that jaxsedfit recovers the stellar mass and SFR of galaxies that CIGALE v2025.1 generated. The 300 mocks in `data/cigale_mock_sample.csv` are CIGALE `sfhdelayed` + `bc03` (Chabrier IMF, Z = 0.02) + `dustatt_modified_starburst` + `redshifting` galaxies at 0.05 < z < 0.8, with SFH age from 0.2 Gyr to 10 Gyr, tau from 0.1 Gyr to 10 Gyr and log M★ from 9 to 11.5. Half are dust free. The other half have a Calzetti screen with a Milky-Way-strength 2175 Å bump and no slope change, a curve that jaxsedfit's `noll2009` option also contains. There is no nebular emission, dust emission or AGN. The photometry covers GALEX NUV, SDSS ugriz, 2MASS JHKs and IRAC 3.6 µm at S/N = 20, and `data/cigale_mock_filters.npz` holds CIGALE's own transmission curves, so both codes integrate the same bandpasses. The fits use CIGALE's Planck18 cosmology. The truths are CIGALE's `stellar.m_star` (living stars plus remnants) and `sfh.sfr`. SFR is scored on star-forming mocks (true log sSFR > −11).
+
+Fit the mocks twice. With the CIGALE BC03 SSPs exported by `tools/export_cigale_bc03_ssp.py` the stellar populations match CIGALE, so a bias comes from jaxsedfit's own code, priors or likelihood. The export carries BC03's surviving-mass table (`ssp_surviving_mstar`), which jaxsedfit uses instead of the FSPS-calibrated DSPS function. With the public DSPS FSPS file (Kroupa IMF) the bias also includes the FSPS versus BC03 systematic.
+
+```bash
+PYTHONPATH=/path/to/cigale-v2025.1 python tools/export_cigale_bc03_ssp.py --output bc03_chabrier_cigale.h5
+python benchmarks/cigale_mock_recovery.py run --dsps-ssp-fn bc03_chabrier_cigale.h5 --output-dir /tmp/mocks-bc03
+python benchmarks/cigale_mock_recovery.py run --dsps-ssp-fn tempdata.h5 --output-dir /tmp/mocks-fsps
+python benchmarks/cigale_mock_recovery.py compare --runs /tmp/mocks-bc03 /tmp/mocks-fsps \
+  --labels "BC03 (matched)" "FSPS (production)" --output /tmp/cigale_mock_bc03_vs_fsps.pdf
+```
+
+`tests/test_cigale_bc03_gold.py` is the fixed-parameter counterpart. It feeds the same BC03 SSPs to the delayed host model and compares the spectrum, surviving mass and SFR with CIGALE for seven SFHs.
+
+Rebuild the mocks only when the mock design changes (needs CIGALE v2025.1 with its filter and BC03 databases built):
+
+```bash
+PYTHONPATH=/path/to/cigale-v2025.1 python benchmarks/cigale_mock_recovery.py make-mocks
+```
