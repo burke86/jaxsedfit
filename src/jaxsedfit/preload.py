@@ -1014,16 +1014,21 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     ``fe_uv.txt`` (Vestergaard & Wilkes 2001 below 2200 A, Salviander et al.
     2007 at 2200-3090 A, Tsuzuki et al. 2006 at 3090-3500 A) and
     ``fe_optical.txt`` (Boroson & Green 1992) are unchanged copies of the
-    jaxqsofit / PyQSOFit files: log10 rest wavelength [A] and f_lambda. They
-    are treated exactly as jaxqsofit does: negative values clipped, each piece
-    rescaled so its 99th-percentile amplitude is 1, and the optical piece
-    kept at 3686-7484 A. The two pieces are joined on one grid (UV pixels,
-    zero-valued pixels at the UV spacing across the 3500-3686 A gap, optical
-    pixels), so the template has no flux between them and the UV/optical
-    split at FEII_UV_OPTICAL_SPLIT_A (3600 A) falls in the gap. Both pieces
-    are then multiplied by one common factor so the template's mean over
-    FEII_OPTICAL_BAND_A is FEII_OPTICAL_BAND_MEAN. The UV-to-optical ratio is
-    therefore the jaxqsofit one, and the amplitude keeps its optical meaning.
+    jaxqsofit / PyQSOFit files: log10 rest wavelength [A] and f_lambda
+    [erg/s/cm2/A], both I Zw 1 Fe II spectra. As in jaxqsofit, negative values
+    are clipped and the optical piece is kept at 3686-7484 A. Unlike
+    jaxqsofit, which rescales each piece to its own 99th percentile, the two
+    pieces keep their native relative flux scale: the mean f_lambda over
+    2200-3090 A is 2.22 times the mean over 4434-4684 A, and the integrated
+    Fe II flux ratio in the Tsuzuki et al. (2006) bands, U1 (2200-2660 A) over
+    O1 (4400-4700 A), is 4.0 (Tsuzuki et al. measure 1.6 for I Zw 1 without
+    and 3.0 with an intrinsic-extinction correction). The two pieces are
+    joined on one grid (UV pixels, pixels at the UV spacing across the
+    3500-3686 A gap, optical pixels); the UV/optical split at
+    FEII_UV_OPTICAL_SPLIT_A (3600 A) falls in the gap. Both pieces are then
+    multiplied by one common factor so the template's mean over
+    FEII_OPTICAL_BAND_A is FEII_OPTICAL_BAND_MEAN, so the amplitude keeps its
+    optical meaning.
 
     Returns
     -------
@@ -1036,16 +1041,12 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     if cached is not None:
         return cached[0].copy(), cached[1].copy()
 
-    def _norm99(flux: np.ndarray) -> np.ndarray:
-        flux = np.maximum(np.asarray(flux, dtype=float), 0.0)
-        robust = float(np.nanpercentile(np.abs(flux), 99))
-        return flux / robust if np.isfinite(robust) and robust > 0.0 else flux
-
     uv = np.loadtxt(_package_resource_path("resources/templates/fe_uv.txt"))
     op = np.loadtxt(_package_resource_path("resources/templates/fe_optical.txt"))
     uv_log_wave = np.asarray(uv[:, 0], dtype=float)
-    uv_wave, uv_flux = 10.0**uv_log_wave, _norm99(uv[:, 1])
-    op_wave, op_flux = 10.0 ** np.asarray(op[:, 0], dtype=float), _norm99(op[:, 1])
+    uv_wave, uv_flux = 10.0**uv_log_wave, np.maximum(np.asarray(uv[:, 1], dtype=float), 0.0)
+    op_wave = 10.0 ** np.asarray(op[:, 0], dtype=float)
+    op_flux = np.maximum(np.asarray(op[:, 1], dtype=float), 0.0)
     keep = (op_wave > _FEII_OPTICAL_PIECE_RANGE_A[0]) & (op_wave < _FEII_OPTICAL_PIECE_RANGE_A[1])
     op_wave, op_flux = op_wave[keep], op_flux[keep]
     step = float(np.median(np.diff(uv_log_wave)))

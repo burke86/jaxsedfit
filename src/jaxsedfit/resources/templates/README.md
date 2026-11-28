@@ -30,6 +30,8 @@ The `dale2014/` subdirectory has its own provenance note.
     al. (2007) at 2200-3090 A (extrapolated under Mg II), Tsuzuki et al. (2006)
     at 3090-3500 A (from the file header). Columns: log10 rest wavelength [A]
     and f_lambda [erg/s/cm2/A]; 103.6 km/s pixels; zero below 1250 A.
+    The two files are on one flux scale (both I Zw 1 f_lambda); jaxsedfit
+    keeps their relative scale (see `docs/agn.rst`).
   - `fe_optical.txt`: Boroson & Green (1992) optical template. Columns: log10
     rest wavelength [A] and f_lambda [erg/s/cm2/A]; 106 km/s pixels.
   - How they are combined and normalized: `_load_vendored_feii_template` in

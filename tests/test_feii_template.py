@@ -1,14 +1,15 @@
 """The only built-in Fe II template is the jaxqsofit UV + optical composite.
 
 The vendored files ``fe_uv.txt`` and ``fe_optical.txt`` are copied unchanged
-from jaxqsofit. jaxqsofit reads both as rest-frame f_lambda with log10
-wavelengths in column 0, clips negative values, rescales each piece so its
-99th-percentile amplitude is 1, and keeps the optical piece at 3686-7484 A.
-jaxsedfit does the same and then multiplies both pieces by one common factor,
-chosen so that the mean of the template over the 4434-4684 A optical Fe II band
-keeps the value of the previous default template. ``feii_norm`` therefore keeps
-its meaning as the optical Fe II strength, and the UV-to-optical ratio at
-``log_feii_op_over_uv = 0`` is the jaxqsofit one.
+from jaxqsofit. Both are rest-frame f_lambda in erg/s/cm2/A with log10
+wavelengths in column 0. As in jaxqsofit, negative values are clipped and the
+optical piece is kept at 3686-7484 A. Unlike jaxqsofit, which rescales each
+piece to its own 99th percentile, jaxsedfit keeps the two files' native
+relative flux scale and multiplies both pieces by one common factor, chosen so
+that the mean of the template over the 4434-4684 A optical Fe II band keeps the
+value of the previous default template. ``feii_norm`` therefore keeps its
+meaning as the optical Fe II strength, and the UV-to-optical ratio at
+``log_feii_op_over_uv = 0`` is the one in the files.
 """
 
 from hashlib import sha256
@@ -45,17 +46,12 @@ def _resource(name):
     return resources.files("jaxsedfit").joinpath("resources/templates", name)
 
 
-def _jaxqsofit_pieces():
-    """Reproduce jaxqsofit's own loading of the two template pieces."""
-
-    def _norm99(flux):
-        flux = np.maximum(np.asarray(flux, dtype=float), 0.0)
-        return flux / np.nanpercentile(np.abs(flux), 99)
-
+def _native_pieces():
+    """The two template pieces at their native relative flux scale."""
     uv = np.genfromtxt(str(_resource("fe_uv.txt")))
     op = np.genfromtxt(str(_resource("fe_optical.txt")))
-    uv_wave, uv_flux = 10.0 ** uv[:, 0], _norm99(uv[:, 1])
-    op_wave, op_flux = 10.0 ** op[:, 0], _norm99(op[:, 1])
+    uv_wave, uv_flux = 10.0 ** uv[:, 0], np.maximum(uv[:, 1], 0.0)
+    op_wave, op_flux = 10.0 ** op[:, 0], np.maximum(op[:, 1], 0.0)
     keep = (op_wave > 3686.0) & (op_wave < 7484.0)
     return uv_wave, uv_flux, op_wave[keep], op_flux[keep]
 
@@ -89,14 +85,14 @@ def test_default_feii_template_name_is_jaxqsofit():
     assert FeIITemplate().name == "jaxqsofit"
 
 
-def test_default_template_is_the_jaxqsofit_composite_with_one_common_scale():
+def test_default_template_is_the_native_composite_with_one_common_scale():
     templates = _default_templates()
     wave, flux = templates.feii_wave, templates.feii_lumin
-    uv_wave, uv_flux, op_wave, op_flux = _jaxqsofit_pieces()
+    uv_wave, uv_flux, op_wave, op_flux = _native_pieces()
 
     assert np.all(np.diff(wave) > 0.0)
     assert np.all(flux >= 0.0)
-    # One common factor on both pieces: exactly the jaxqsofit values elsewhere.
+    # One common factor on both pieces: exactly the native file values elsewhere.
     scale = FEII_OPTICAL_BAND_MEAN / _band_mean(op_wave, op_flux, *FEII_OPTICAL_BAND_A)
     np.testing.assert_allclose(np.interp(uv_wave, wave, flux), scale * uv_flux, rtol=1.0e-12, atol=0.0)
     np.testing.assert_allclose(np.interp(op_wave, wave, flux), scale * op_flux, rtol=1.0e-12, atol=0.0)
@@ -116,17 +112,27 @@ def test_feii_norm_keeps_its_optical_meaning():
     assert _band_mean(templates.feii_wave, templates.feii_lumin, *FEII_OPTICAL_BAND_A) == pytest.approx(
         FEII_OPTICAL_BAND_MEAN, rel=1.0e-10
     )
-    # The UV-to-optical ratio is the jaxqsofit one (each piece at unit 99th percentile).
-    uv_wave, uv_flux, op_wave, op_flux = _jaxqsofit_pieces()
+
+
+def test_template_keeps_the_native_uv_to_optical_flux_ratio():
+    """Both files are I Zw 1 f_lambda in erg/s/cm2/A: their flux ratio is kept."""
+    templates = _default_templates()
+    uv_wave, uv_flux, op_wave, op_flux = _native_pieces()
     expected_ratio = _band_mean(uv_wave, uv_flux, 2200.0, 3090.0) / _band_mean(op_wave, op_flux, 4434.0, 4684.0)
     ratio = _band_mean(templates.feii_wave, templates.feii_lumin, 2200.0, 3090.0) / FEII_OPTICAL_BAND_MEAN
     assert ratio == pytest.approx(expected_ratio, rel=1.0e-10)
+    # Mean f_lambda over 2200-3090 A over the mean over 4434-4684 A in the raw files.
+    assert ratio == pytest.approx(2.2154, rel=1.0e-4)
+    # Tsuzuki et al. (2006) bands U1 (2200-2660 A) and O1 (4400-4700 A), integrated fluxes.
+    u1 = _band_mean(templates.feii_wave, templates.feii_lumin, 2200.0, 2660.0) * 460.0
+    o1 = _band_mean(templates.feii_wave, templates.feii_lumin, 4400.0, 4700.0) * 300.0
+    assert u1 / o1 == pytest.approx(4.014, rel=1.0e-3)
 
 
 def test_uv_optical_split_falls_between_the_two_pieces():
     templates = _default_templates()
     wave, flux = templates.feii_wave, templates.feii_lumin
-    uv_wave, uv_flux, op_wave, op_flux = _jaxqsofit_pieces()
+    uv_wave, uv_flux, op_wave, op_flux = _native_pieces()
     assert uv_wave[-1] < FEII_UV_OPTICAL_SPLIT_A < op_wave[0]
 
     scaled = np.asarray(flux * feii_optical_scale(wave, np.log(2.5)))
@@ -136,9 +142,9 @@ def test_uv_optical_split_falls_between_the_two_pieces():
 
 
 def test_shared_amplitude_matches_jaxqsofit_separate_pieces():
-    """Broadening the combined template equals broadening the two jaxqsofit pieces."""
+    """Broadening the combined template equals broadening the two pieces separately."""
     templates = _default_templates()
-    uv_wave, uv_flux, op_wave, op_flux = _jaxqsofit_pieces()
+    uv_wave, uv_flux, op_wave, op_flux = _native_pieces()
     scale = FEII_OPTICAL_BAND_MEAN / _band_mean(op_wave, op_flux, *FEII_OPTICAL_BAND_A)
     wave = np.geomspace(1300.0, 7300.0, 4000)
     norm, log_ratio, fwhm, shift = 2.0, np.log(0.6), 3000.0, 0.001
@@ -151,7 +157,7 @@ def test_shared_amplitude_matches_jaxqsofit_separate_pieces():
         fwhm,
         shift,
     )
-    # jaxqsofit: Fe_op_norm = Fe_uv_norm * exp(log_Fe_op_over_uv); here with shared width and shift.
+    # As in jaxqsofit, Fe_op_norm = Fe_uv_norm * exp(log_Fe_op_over_uv); here with shared width and shift.
     separate = _fe_template_component(wave, uv_wave, scale * uv_flux, norm, fwhm, shift) + _fe_template_component(
         wave, op_wave, scale * op_flux, norm * np.exp(log_ratio), fwhm, shift
     )
