@@ -73,10 +73,28 @@ with :math:`\nu_s` = ``spectrum_student_t_df`` (5). `Spectral likelihood`_
 describes the jitter terms, and :doc:`spectroscopy` the scale and the model.
 
 Points with a non-finite model, flux or variance add :math:`-10^6` each instead of a
-likelihood term, so invalid regions of parameter space are rejected. The reported
-``sed_chi2``, ``spectroscopy_chi2`` and ``joint_chi2`` are
-:math:`\sum r^2 / \sigma_{\rm eff}^2` over the detections and valid pixels, with
-the same variances (see :doc:`outputs`).
+likelihood term, so invalid regions of parameter space are rejected.
+
+Reported chi-square uses fixed fractional floors so that a fitted jitter
+cannot reduce the diagnostic by increasing its own width. The likelihood
+retains its fitted noise terms. The spectral diagnostic uses
+
+.. math::
+
+   \sigma_{{\rm ref},p}^2 = e_p^2 + \left( w_{\rm ref,spec}\, s M_p \right)^2,
+
+with :math:`w_{\rm ref,spec}` = ``reference_spectrum_floor`` (0.08), summed over
+every valid pixel with equal weight. Photometry keeps the same variance
+terms with the systematic and AGN widths fixed to
+``reference_photometry_floor`` (0.10) and ``reference_agn_floor`` (0.15).
+The joint reduced statistic divides the sum of both chi-squares by the
+total count of detections and valid pixels.
+
+The standard chi-square fields now use these definitions. Reassess quality
+thresholds derived from older fits that used fitted noise widths.
+
+The AGN floor multiplies the modeled AGN band flux whenever the AGN is
+fitted, even if the likelihood uses no extra AGN variance.
 
 Calibration and error-model terms
 ---------------------------------

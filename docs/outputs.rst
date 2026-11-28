@@ -328,13 +328,15 @@ Aperture, calibration, and likelihood outputs
      - Spectroscopic log-likelihood contribution.
    * - ``sed_chi2``, ``spectroscopy_chi2``, ``joint_chi2``
      - dimensionless
-     - Sum of squared standardized residuals for the photometry, spectra, and their sum.
+     - Sum of squared standardized residuals for photometry, spectra and their
+       unweighted sum. The fixed diagnostic widths are defined in :doc:`likelihood`.
+       Earlier versions used fitted widths and jitter.
    * - ``sed_n_eff``, ``spectroscopy_n_eff``, ``joint_n_eff``
-     - effective count
-     - Effective data counts used for each diagnostic.
+     - count
+     - Photometric detections, valid spectral pixels, and their sum, behind each diagnostic.
    * - ``sed_reduced_chi2``, ``spectroscopy_reduced_chi2``, ``joint_reduced_chi2``
      - dimensionless
-     - Corresponding chi2 divided by n_eff. These do not subtract the number of fitted parameters; they are diagnostics, not formal chi-square significance tests.
+     - Corresponding chi2 divided by n_eff. These do not subtract the number of fitted parameters; they are diagnostics, not formal chi-square significance tests. Suited to quality cuts that should keep the same meaning across noise models and signal-to-noise. Only the spectral value has the definition of an earlier statistic (fixed 8% floor); the photometric and joint values are new statistics, so thresholds set on earlier versions need re-assessment (see :doc:`likelihood`).
    * - ``transmitted_fraction_fluxes``
      - fraction per measurement
      - Band-projected attenuated/intrinsic direct-light ratio. Lightweight paths may return unity when this ratio is not needed.
