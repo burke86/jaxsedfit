@@ -704,6 +704,27 @@ def _lgmet_weights(gal_lgmet, gal_lgmet_scatter, ssp_lgmet):
     return jnp.where(has_scatter, lognormal, interpolated)
 
 
+def _surviving_mass_fraction(surviving_frac_by_age, age_weights, host_weights):
+    """Surviving stellar mass per formed mass of the weighted SSP mixture.
+
+    Parameters
+    ----------
+    surviving_frac_by_age : jax.Array
+        Surviving fraction of each SSP, shape (n_age,) for the IMF-based DSPS
+        calibration or (n_met, n_age) for a table supplied by the SSP library.
+    age_weights : jax.Array
+        Normalized formed-mass weights of the SSP ages, shape (n_age,).
+    host_weights : jax.Array
+        Normalized formed-mass weights of the SSPs, shape (n_met, n_age).
+    """
+    surviving_frac_by_age = jnp.asarray(surviving_frac_by_age, dtype=jnp.float64)
+    if surviving_frac_by_age.ndim == 2:
+        fraction = jnp.sum(host_weights * surviving_frac_by_age)
+    else:
+        fraction = jnp.sum(age_weights * surviving_frac_by_age)
+    return jnp.clip(fraction, 1e-12, 1.0)
+
+
 def _ssp_log_age_bin_edges(ssp_lg_age_gyr):
     """Return logarithmic bin edges centered on the tabulated SSP ages."""
     lg_age = jnp.asarray(ssp_lg_age_gyr, dtype=jnp.float64)
@@ -2194,7 +2215,7 @@ def _build_diffstar_host(
     )
     host_weights = lgmet_weights[:, None] * age_weights[None, :]
     host_weights = host_weights / jnp.maximum(jnp.sum(host_weights), 1.0e-30)
-    surviving_mass_fraction = jnp.clip(jnp.sum(age_weights * surviving_frac_by_age), 1e-12, 1.0)
+    surviving_mass_fraction = _surviving_mass_fraction(surviving_frac_by_age, age_weights, host_weights)
     target_surviving_mass = 10.0**log_stellar_mass
     target_formed_mass = target_surviving_mass / surviving_mass_fraction
     # The original history remains the reported/scaled SFH diagnostic; only
@@ -2535,7 +2556,7 @@ def _build_delayed_host(
     )
     host_weights = lgmet_weights[:, None] * age_weights[None, :]
     host_weights = host_weights / jnp.maximum(jnp.sum(host_weights), 1.0e-30)
-    surviving_mass_fraction = jnp.clip(jnp.sum(age_weights * surviving_frac_by_age), 1e-12, 1.0)
+    surviving_mass_fraction = _surviving_mass_fraction(surviving_frac_by_age, age_weights, host_weights)
     target_surviving_mass = 10.0**log_stellar_mass
     target_formed_mass = target_surviving_mass / surviving_mass_fraction
     sfh_scale = target_formed_mass / base_formed_mass

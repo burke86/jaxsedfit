@@ -40,7 +40,8 @@ def build_host_basis_jax(
     dsps_ssp_fn : str
         Path to the DSPS SSP template HDF5 file.
     ssp_imf : str
-        IMF provenance of the SSP library and surviving-mass calibration.
+        IMF provenance of the SSP library. Selects the surviving-mass calibration
+        unless the SSP file has its own ``ssp_surviving_mstar`` table.
     t_obs_gyr : float
         Age of the universe at the source redshift in Gyr; upper end of the SFH time grid.
     sfh_n_steps : int

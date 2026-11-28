@@ -176,16 +176,27 @@ class FixedLocalNebularLineProjectionCacheJax:
 
 @dataclass
 class SSPData:
-    """Raw DSPS SSP grids cached for repeated host-model construction."""
+    """Raw DSPS SSP grids cached for repeated host-model construction.
+
+    ``ssp_surviving_mstar`` is the optional surviving stellar mass (living stars
+    plus remnants) per formed solar mass, shape ``(n_met, n_age)``, read from an
+    ``ssp_surviving_mstar`` dataset in the SSP file. When the file has no such
+    dataset, the host model uses the DSPS fitting function for the declared IMF.
+    """
     ssp_lgmet: np.ndarray
     ssp_lg_age_gyr: np.ndarray
     ssp_wave: np.ndarray
     ssp_flux: np.ndarray
+    ssp_surviving_mstar: np.ndarray | None = None
 
 
 @dataclass
 class HostBasis:
-    """Precomputed SSP basis arrays on the model rest-wavelength grid."""
+    """Precomputed SSP basis arrays on the model rest-wavelength grid.
+
+    ``surviving_frac_by_age`` has shape (n_age,) for the DSPS IMF calibration or
+    (n_met, n_age) when the SSP file supplies its own surviving-mass table.
+    """
     rest_llambda: np.ndarray
     surviving_frac_by_age: np.ndarray
     n_ly_per_msun: np.ndarray
@@ -713,6 +724,31 @@ def _mw_pixel_attenuation_factor(wave_obs, ebv, r_v=3.1):
     return factors
 
 
+def _load_optional_ssp_surviving_mstar(dsps_ssp_fn: str) -> np.ndarray | None:
+    """Read the optional ``ssp_surviving_mstar`` dataset of an SSP HDF5 file.
+
+    Returns None when the file is not readable as HDF5 or has no such dataset,
+    so the public DSPS files keep the IMF-based surviving-mass calibration.
+
+    Parameters
+    ----------
+    dsps_ssp_fn : str
+        Path to the SSP template HDF5 file.
+    """
+    import h5py
+
+    path = Path(dsps_ssp_fn).expanduser()
+    if not path.is_file():
+        return None
+    try:
+        with h5py.File(path, "r") as handle:
+            if "ssp_surviving_mstar" not in handle:
+                return None
+            return np.asarray(handle["ssp_surviving_mstar"], dtype=float)
+    except OSError:
+        return None
+
+
 def load_cached_ssp_data(dsps_ssp_fn: str) -> SSPData:
     """Load DSPS SSP data once and cache it by input file path.
 
@@ -726,11 +762,15 @@ def load_cached_ssp_data(dsps_ssp_fn: str) -> SSPData:
     if cached is not None:
         return cached
     ssp_data = _load_ssp_templates(dsps_ssp_fn)
+    surviving = getattr(ssp_data, "ssp_surviving_mstar", None)
+    if surviving is None:
+        surviving = _load_optional_ssp_surviving_mstar(dsps_ssp_fn)
     loaded = SSPData(
         ssp_lgmet=np.asarray(ssp_data.ssp_lgmet, dtype=float),
         ssp_lg_age_gyr=np.asarray(ssp_data.ssp_lg_age_gyr, dtype=float),
         ssp_wave=np.asarray(ssp_data.ssp_wave, dtype=float),
         ssp_flux=np.asarray(ssp_data.ssp_flux, dtype=float),
+        ssp_surviving_mstar=None if surviving is None else np.asarray(surviving, dtype=float),
     )
     _SSP_DATA_CACHE[cache_key] = loaded
     return loaded
@@ -1562,6 +1602,34 @@ def _surviving_fraction_for_imf(lg_age_gyr: np.ndarray, ssp_imf: str) -> np.ndar
     return np.asarray(surviving_mstar(np.asarray(lg_age_gyr, dtype=float) + 9.0, **params), dtype=float)
 
 
+def _ssp_surviving_fraction(ssp_data: SSPData, ssp_imf: str) -> np.ndarray:
+    """Return the surviving stellar-mass fraction of each SSP.
+
+    Uses the library's own ``ssp_surviving_mstar`` table, shape ``(n_met, n_age)``,
+    when the SSP file provides one. Otherwise returns the DSPS fitting function
+    for ``ssp_imf``, shape ``(n_age,)``, which is calibrated to FSPS.
+
+    Parameters
+    ----------
+    ssp_data : SSPData
+        Loaded SSP grids.
+    ssp_imf : str
+        IMF of the SSP library; selects the DSPS calibration when the file has no table.
+    """
+    table = getattr(ssp_data, "ssp_surviving_mstar", None)
+    if table is None:
+        return _surviving_fraction_for_imf(ssp_data.ssp_lg_age_gyr, ssp_imf)
+    table = np.asarray(table, dtype=float)
+    expected = (np.size(ssp_data.ssp_lgmet), np.size(ssp_data.ssp_lg_age_gyr))
+    if table.shape != expected:
+        raise ValueError(
+            f"ssp_surviving_mstar must have shape (n_met, n_age) = {expected}; got {table.shape}."
+        )
+    if not np.all(np.isfinite(table)) or np.any(table <= 0.0) or np.any(table > 1.0):
+        raise ValueError("ssp_surviving_mstar must be finite and in (0, 1].")
+    return table
+
+
 def _build_host_basis(rest_wave: np.ndarray, ssp_data: SSPData, ssp_imf: str = "kroupa_2001") -> HostBasis:
     """Precompute the SSP basis on the model rest-wave grid.
 
@@ -1572,7 +1640,8 @@ def _build_host_basis(rest_wave: np.ndarray, ssp_data: SSPData, ssp_imf: str = "
     ssp_data : SSPData
         DSPS SSP grids (L_nu in Lsun/Hz per Msun).
     ssp_imf : str
-        IMF of the SSP library; selects the surviving stellar-mass fractions.
+        IMF of the SSP library; selects the surviving stellar-mass fractions
+        when the SSP file has no ``ssp_surviving_mstar`` table.
     """
     cache_key = (
         str(ssp_data.ssp_flux.__array_interface__["data"][0]),
@@ -1601,7 +1670,7 @@ def _build_host_basis(rest_wave: np.ndarray, ssp_data: SSPData, ssp_imf: str = "
                 left=0.0,
                 right=0.0,
             )
-    surviving_frac_by_age = _surviving_fraction_for_imf(ssp_data.ssp_lg_age_gyr, ssp_imf)
+    surviving_frac_by_age = _ssp_surviving_fraction(ssp_data, ssp_imf)
     loaded = HostBasis(
         rest_llambda=rest_llambda,
         surviving_frac_by_age=surviving_frac_by_age,
