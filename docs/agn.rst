@@ -236,6 +236,51 @@ emission-line galaxies: the resolved [O II] 3726, 3729 doublet, [Ne III], narrow
 Balmer lines, [O III] 4363 and others. All of these lines belong to the AGN model,
 so in a joint fit they also absorb line emission from the host's star formation.
 
+High-order Balmer series
+------------------------
+
+The broad-line region also emits the Balmer lines above H-delta, up to the series
+limit at 3647.05 Å. These lines are too blended to fit one by one, but together
+they fill 3650–4000 Å and join the Balmer continuum at the edge (the "small blue
+bump"). Whenever the Balmer continuum is enabled, jaxsedfit adds them as one
+component, :mod:`jaxsedfit.balmer_series`:
+
+* Each line has the profile of the broad H-beta line: the same Gaussian
+  components, widths and velocity offsets, shifted to the vacuum wavelength of
+  the transition, :math:`\lambda_n = 1 / [R_{\rm H} (1/4 - 1/n^2)]` with
+  :math:`R_{\rm H} = 109677.58` cm\ :sup:`−1`.
+* The line fluxes are case-B ratios to the broad H-beta flux (Storey & Hummer
+  1995, :math:`T = 10^4` K: H-epsilon 0.159, H8 0.105, H9 0.0731, H10 0.0530,
+  then :math:`\propto n^{-3}`) times one scale factor.
+* The series runs to :math:`n = 50`, 6 Å from the limit. The higher lines would
+  add 1% of the H-beta flux inside those last 6 Å, where the broadened
+  continuum edge already describes the merged emission. The Balmer continuum is
+  zero redward of 3646 Å before broadening and every series line lies redward
+  of the limit, so the two never describe the same emission.
+* Only broad-line emission is modeled. The narrow high-order Balmer lines and
+  the nebular Balmer continuum come from the host nebular emission (see
+  :doc:`host`), so they are not part of the AGN model.
+
+The series starts after the last Balmer line of each line table, so no transition
+is counted twice:
+
+* In spectral and joint fits, the default line table ends with broad H-delta
+  (``Hd_br``), so the series starts at H-epsilon (:math:`n = 7`) and follows the
+  fitted ``Hb_br`` profile. The scale factor ``spectral_balmer_series_scale`` is
+  fitted, with a log-normal prior of median 1 (case B) and a width of a factor
+  of 3. A custom table without ``Hb_br``, or a spectrum that does not reach
+  H-beta, has no series.
+* In photometry-only fits, the native line table (identical to GRAHSP) ends with
+  H-gamma, so the series starts at H-delta (:math:`n = 6`) with the native
+  broad-line width. That table has H-gamma/H-beta = 0.25, which is 0.53 times
+  case B. The series continues this decrement with the case-B ratios to
+  H-gamma, so its scale factor is fixed at 0.25/0.468. Photometry alone cannot
+  constrain a free factor.
+
+The series is part of the Balmer component (``balmer_rest_sed`` and
+``spectral_balmer_model``). ``spectral_balmer_series_model`` holds the series on
+its own.
+
 Custom components
 -----------------
 

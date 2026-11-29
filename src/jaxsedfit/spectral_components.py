@@ -18,6 +18,7 @@ import jax.numpy as jnp
 import numpyro
 import numpyro.distributions as dist
 
+from .balmer_series import BALMER_SERIES_SCALE_PRIOR_SIGMA, hbeta_anchor_indices, render_balmer_series
 from .spectral_defaults import _build_default_prior_config
 from .spectral_model import (
     BALMER_VEL_KMS_DEFAULT,
@@ -78,10 +79,14 @@ class SpectralComponentConfig:
     therefore remain mJy-like amplitudes at the configured pivot. The optical
     Fe II piece (redward of 3600 Angstrom) is additionally scaled by
     ``exp(feii_log_op_over_uv)``, so with an optical pivot the Fe II amplitude
-    at the pivot is ``feii_norm * exp(feii_log_op_over_uv)``. Their seven
-    Normal/LogNormal sample sites advertise optional exact standard-Normal
-    NUTS coordinates. Runners that do not enable that reparameterization keep
-    the original physical sites and standalone behavior unchanged.
+    at the pivot is ``feii_norm * exp(feii_log_op_over_uv)``. With the Balmer
+    continuum, the broad high-order Balmer series (H-epsilon and up, see
+    :mod:`jaxsedfit.balmer_series`) is added to the Balmer component, tied to
+    the fitted ``Hb_br`` profile with one scale factor
+    (``balmer_series_scale``). These Normal/LogNormal sample sites advertise
+    optional exact standard-Normal NUTS coordinates. Runners that do not
+    enable that reparameterization keep the original physical sites and
+    standalone behavior unchanged.
     """
 
     use_lines: bool = True
@@ -702,6 +707,41 @@ def _flambda_shape_to_fnu_mjy_shape(wave_rest, flambda_shape, pivot_rest):
     return flambda_shape * jnp.square(jnp.clip(wave_rest, 1.0e-8, None) / pivot)
 
 
+def _balmer_series_anchor(line_diagnostics, cfg: SpectralComponentConfig):
+    """Return the broad H-beta components that anchor the high-order Balmer series.
+
+    The series needs the fitted broad H-beta line of the tied line table. It
+    returns None when the table has no ``Hb_br`` row (for example when the
+    spectrum does not reach H-beta), and the series is then left out.
+    """
+    if not line_diagnostics or not cfg.tied_lines or cfg.line_centers_rest is not None:
+        return None
+    tied_line_meta = build_joint_tied_line_meta(cfg)
+    if tied_line_meta is None:
+        return None
+    indices = hbeta_anchor_indices(tied_line_meta["names"], _line_meta_broad_mask(tied_line_meta))
+    if indices.size == 0:
+        return None
+    amps = jnp.asarray(line_diagnostics["line_amp_per_component"], dtype=jnp.float64)[indices]
+    mus = jnp.asarray(line_diagnostics["line_mu_per_component"], dtype=jnp.float64)[indices]
+    ln_lambda0 = jnp.asarray(line_diagnostics["line_ln_lambda0_per_component"], dtype=jnp.float64)[indices]
+    sigs = jnp.asarray(line_diagnostics["line_sig_per_component"], dtype=jnp.float64)[indices]
+    return amps, mus - ln_lambda0, sigs
+
+
+def _render_balmer_series_state(wave_rest, state, extra_sigma_ln=0.0):
+    """Render the high-order Balmer series (f_nu, mJy) from a sampled feature state."""
+    return render_balmer_series(
+        wave_rest,
+        state["balmer_series_anchor_amp"],
+        state["balmer_series_anchor_dmu"],
+        state["balmer_series_anchor_sig"],
+        state["balmer_series_scale"],
+        flux_density="fnu",
+        extra_sigma_ln=extra_sigma_ln,
+    )
+
+
 def render_joint_feature_state(
     wave_obs,
     redshift,
@@ -767,6 +807,10 @@ def render_joint_feature_state(
             convolution_method=cfg.broadening_convolution,
         )
         balmer = _flambda_shape_to_fnu_mjy_shape(wave_rest, balmer_flambda, cfg.balmer_fnu_pivot_rest)
+    balmer_series = jnp.zeros_like(wave_obs)
+    if cfg.use_balmer_continuum and "balmer_series_scale" in state:
+        balmer_series = _render_balmer_series_state(wave_rest, state)
+        balmer = balmer + balmer_series
 
     raw_custom = _render_custom_components(wave_obs, wave_rest, state, cfg)
     absorbed = _apply_bal_absorption(
@@ -787,6 +831,7 @@ def render_joint_feature_state(
         "line_narrow": absorbed["line_narrow"],
         "feii": absorbed["feii"],
         "balmer": absorbed["balmer"],
+        "balmer_series": balmer_series * absorbed["bal_transmission"],
         "custom_continuum": absorbed["custom_continuum"],
         "custom": absorbed["custom"],
         "bal_transmission": absorbed["bal_transmission"],
@@ -997,6 +1042,33 @@ def evaluate_joint_spectral_components(
             cfg.balmer_fnu_pivot_rest,
         )
 
+    # High-order Balmer lines (n >= 7) of the broad-line region, tied to the
+    # fitted broad H-beta profile with case-B ratios times one scale factor.
+    # They are part of the Balmer component and join the continuum at the edge.
+    balmer_series_model = jnp.zeros_like(wave_obs)
+    balmer_series_state = {}
+    balmer_series_anchor = (
+        _balmer_series_anchor(line_diagnostics, cfg) if cfg.use_balmer_continuum else None
+    )
+    if balmer_series_anchor is not None:
+        balmer_series_scale = _sample_standardizable_feature_prior(
+            f"{site_prefix}_balmer_series_scale",
+            dist.LogNormal(0.0, BALMER_SERIES_SCALE_PRIOR_SIGMA),
+        )
+        balmer_series_state = {
+            "balmer_series_scale": balmer_series_scale,
+            "balmer_series_anchor_amp": balmer_series_anchor[0],
+            "balmer_series_anchor_dmu": balmer_series_anchor[1],
+            "balmer_series_anchor_sig": balmer_series_anchor[2],
+        }
+        balmer_series_model = _broaden_per_instrument(
+            lambda sigma_inst: _render_balmer_series_state(wave_rest, balmer_series_state, sigma_inst),
+            sigma_inst_ln,
+            wave_rest,
+            instrument_index,
+        )
+        balmer_model = balmer_model + balmer_series_model
+
     feature_state = dict(line_diagnostics)
     raw_custom_models = {}
     sampled_custom_params = {}
@@ -1033,10 +1105,12 @@ def evaluate_joint_spectral_components(
     feii_model = absorbed["feii"]
     feii_reference_model = feii_model
     balmer_model = absorbed["balmer"]
+    balmer_series_model = balmer_series_model * absorbed["bal_transmission"]
     if variability_factors is not None:
         line_broad_model = variability_factors.get("line_broad", 1.0) * line_broad_model
         feii_model = variability_factors.get("feii", 1.0) * feii_model
         balmer_model = variability_factors.get("balmer", 1.0) * balmer_model
+        balmer_series_model = variability_factors.get("balmer", 1.0) * balmer_series_model
     line_model = line_broad_model + line_narrow_model
     continuum_model = continuum_model + custom_continuum_model
     total = continuum_model + line_model + feii_model + balmer_model
@@ -1055,6 +1129,8 @@ def evaluate_joint_spectral_components(
         numpyro.deterministic(f"{site_prefix}_{name}", value)
     numpyro.deterministic(f"{site_prefix}_feii_model", feii_model)
     numpyro.deterministic(f"{site_prefix}_balmer_model", balmer_model)
+    if balmer_series_state:
+        numpyro.deterministic(f"{site_prefix}_balmer_series_model", balmer_series_model)
     numpyro.deterministic(f"{site_prefix}_bal_transmission", absorbed["bal_transmission"])
     numpyro.deterministic(f"{site_prefix}_bal_decrement", absorbed["bal_decrement"])
     numpyro.deterministic(f"{site_prefix}_total_model", total)
@@ -1067,6 +1143,7 @@ def evaluate_joint_spectral_components(
         )
     if cfg.use_balmer_continuum:
         feature_state.update(balmer_norm=balmer_norm, balmer_tau=balmer_tau, balmer_vel=balmer_vel)
+        feature_state.update(balmer_series_state)
     return {
         "total": total,
         "continuum": continuum_model,
@@ -1076,6 +1153,7 @@ def evaluate_joint_spectral_components(
         "feii": feii_model,
         "feii_reference": feii_reference_model,
         "balmer": balmer_model,
+        "balmer_series": balmer_series_model,
         "custom_continuum": custom_continuum_model,
         "custom": custom_models,
         "bal_transmission": absorbed["bal_transmission"],

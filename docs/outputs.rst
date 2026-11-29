@@ -408,7 +408,7 @@ The aperture/captured outputs explicitly identify spatial losses.
      - Native LINER lines.
    * - ``balmer_rest_sed``, ``balmer_fluxes``, ``balmer_obs_sed``
      - by suffix above
-     - Native AGN Balmer continuum.
+     - Native AGN Balmer continuum plus the broad Balmer series from H-delta up (see :doc:`agn`).
 
 .. list-table::
    :header-rows: 1
@@ -543,6 +543,9 @@ per-spectrum calibration and aperture capture.
    * - ``spectral_balmer_tau``
      - dimensionless
      - Balmer edge optical depth.
+   * - ``spectral_balmer_series_scale``
+     - dimensionless
+     - Scale factor of the broad high-order Balmer series (H-epsilon and up) on its case-B flux ratios to the fitted broad H-beta. Default prior: log-normal with median 1 and a width of ln 3. Sampled only when the Balmer continuum is enabled and the line table has ``Hb_br``.
    * - ``spectral_line_amp_<name>``
      - mJy
      - Simple-line sampled peak amplitude in the reference observed calibration coordinate.
@@ -581,7 +584,10 @@ per-spectrum calibration and aperture capture.
      - Calibrated spectrum prediction and its continuum, host, disk, and torus contributions.
    * - ``spectral_continuum_model``, ``spectral_line_model``, ``spectral_line_model_broad``, ``spectral_line_model_narrow``, ``spectral_feii_model``, ``spectral_balmer_model``, ``spectral_total_model``
      - mJy per pixel
-     - Shared feature models on the spectral grid, before final per-spectrum calibration.
+     - Shared feature models on the spectral grid, before final per-spectrum calibration. ``spectral_balmer_model`` is the Balmer continuum plus the high-order Balmer series.
+   * - ``spectral_balmer_series_model``
+     - mJy per pixel
+     - The broad high-order Balmer series (H-epsilon and up) on its own, included in ``spectral_balmer_model``.
    * - ``spectral_line_model_aperture``, ``spectral_line_model_narrow_aperture``
      - mJy per pixel
      - Line contribution after extended narrow-line aperture capture.

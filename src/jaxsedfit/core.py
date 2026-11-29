@@ -988,6 +988,7 @@ class JAXSEDFit:
             "spectral_line_narrow_amp_scale",
             SpectralSites.FEII_FLUX,
             SpectralSites.BALMER_FLUX,
+            "spectral_balmer_series_model",
             "spectral_total_model",
             "spectral_line_photometry",
             "spectral_feii_photometry",

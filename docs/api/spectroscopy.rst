@@ -39,3 +39,9 @@ importing implementation helpers from the ``spectral_*`` modules.
 .. autofunction:: gaussian_fnu_flux_w_m2
 
 .. autofunction:: normal_lognormal_standardization_reparam
+
+High-order Balmer series
+------------------------
+
+.. automodule:: jaxsedfit.balmer_series
+   :members: render_balmer_series, balmer_series_line_weights, balmer_wavelength_vacuum

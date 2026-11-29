@@ -46,6 +46,7 @@ import numpyro.distributions as dist
 from .preload import ModelContext, spectral_coverage_rest, _build_fixed_igm_jax as _igm_transmission
 from .spectral_reparameterization import TruncatedLogNormal
 from .spectral_results import SpectralSites
+from .balmer_series import CASE_B_HGAMMA_TO_HBETA, NATIVE_BALMER_SERIES_N_MIN, render_balmer_series
 from .velocity import shift_and_broaden_lnlam as _fourier_shift_and_broaden_lnlam
 
 C_KMS = 299792.458
@@ -76,6 +77,12 @@ FEII_UV_OPTICAL_SPLIT_A = 3600.0
 DEFAULT_NARROW_LINE_WIDTH_KMS = 500.0
 DEFAULT_NARROW_LINES_STRENGTH = 1.0
 DEFAULT_BALMER_CONTINUUM_STRENGTH = 1.0e-3
+# Native broad H-beta and H-gamma in the emission-line table, and the case-B
+# scale of the native high-order Balmer series for the default table, where
+# H-gamma/H-beta = 0.25 (see _native_balmer_series).
+NATIVE_HBETA_WAVE_A = 4861.0
+NATIVE_HGAMMA_WAVE_A = 4340.0
+NATIVE_BALMER_SERIES_SCALE = 0.25 / CASE_B_HGAMMA_TO_HBETA
 _SSP_BIN_QUAD_NODES, _SSP_BIN_QUAD_WEIGHTS = np.polynomial.legendre.leggauss(16)
 BURST_RISE_GYR = 0.002
 GRAHSP_BIATTENUATION_BREAK_A = 11000.0
@@ -1237,6 +1244,59 @@ def _balmer_continuum_jax(wave, balmer_norm, balmer_te, balmer_tau, balmer_vel):
     truncation_broadened = jnp.where(wave > 2500.0, convolved, truncation)
     bc = balmer_norm * bb / jnp.maximum(bb0, 1.0e-30) * truncation_broadened / jnp.maximum(truncation0, 1.0e-30)
     return jnp.where(wave <= lam_be, bc, 0.0)
+
+
+def _native_balmer_series(wave, line_wave, line_lumin, width_kms):
+    """Render the Balmer series above H-gamma (n >= 6) tied to the native broad H-beta line.
+
+    The native (GRAHSP) line table ends with H-gamma, so this series starts at
+    H-delta and no transition is counted twice. The table stays identical to
+    upstream GRAHSP. The series has the width of the native broad lines and
+    continues the Balmer decrement of the table: the lines use the case-B
+    ratios to the table's broad H-gamma, so the scale factor on case B
+    (relative to H-beta) is the table's H-gamma/H-beta divided by the case-B
+    0.468. The default table has H-gamma/H-beta = 0.25, which gives 0.53.
+    Photometry alone cannot constrain a free factor. A table without broad
+    H-beta gives no series, and one without broad H-gamma uses 0.53.
+
+    Parameters
+    ----------
+    wave : jax.Array
+        Rest-frame wavelengths in Angstrom.
+    line_wave : numpy.ndarray
+        Static rest-frame wavelengths of the native line table in Angstrom.
+    line_lumin : jax.Array
+        Native broad-line amplitudes (GRAHSP convention, see :func:`_line_gaussians`).
+    width_kms : float or jax.Array
+        Broad-line FWHM in km/s.
+    """
+    line_wave_np = np.asarray(line_wave, dtype=float)
+
+    def _index(target):
+        index = int(np.argmin(np.abs(line_wave_np / target - 1.0)))
+        return index if abs(line_wave_np[index] / target - 1.0) < 0.005 else None
+
+    hbeta = _index(NATIVE_HBETA_WAVE_A)
+    if hbeta is None:
+        return jnp.zeros_like(wave)
+    hgamma = _index(NATIVE_HGAMMA_WAVE_A)
+    scale = (
+        line_lumin[hgamma] / jnp.maximum(line_lumin[hbeta], 1.0e-300) / CASE_B_HGAMMA_TO_HBETA
+        if hgamma is not None
+        else NATIVE_BALMER_SERIES_SCALE
+    )
+    sigma_ln = jnp.maximum(jnp.asarray(width_kms, dtype=jnp.float64), 1.0) * _FWHM_TO_SIGMA / C_KMS
+    # Peak L_lambda of the H-beta Gaussian in the _line_gaussians convention.
+    anchor_amp = line_lumin[hbeta] * 5100.0 / (jnp.sqrt(jnp.pi) * line_wave_np[hbeta] * sigma_ln)
+    return render_balmer_series(
+        wave,
+        anchor_amp,
+        jnp.zeros(1, dtype=jnp.float64),
+        sigma_ln,
+        scale,
+        flux_density="flambda",
+        n_min=NATIVE_BALMER_SERIES_N_MIN,
+    )
 
 
 def _attenuation_curve(wave_rest, opt_index, nir_index, norm, lam_break):
@@ -4875,6 +4935,9 @@ def evaluate_photometric_state(
                 15000.0,
                 balmer_tau,
                 balmer_vel,
+            )
+            + _native_balmer_series(
+                rest_wave, context.templates.line_wave, l_broadlines * line_blagn, broad_line_width
             )
             if balmer_enabled
             else jnp.zeros_like(rest_wave)
