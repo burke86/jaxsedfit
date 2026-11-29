@@ -11,7 +11,6 @@ from jaxsedfit.plotting import PLOT_COLORS  # noqa: E402
 
 plt.style.use("/Users/colinburke/research/jaxsedfit-balmerseries/src/jaxsedfit/resources/styles/jaxsedfit.mplstyle")
 OUT = "/Users/colinburke/research/jaxsedfit-balmerseries/pr-assets"
-SERIES_COLOR = "#6b46c1"
 ZOOM = (3000.0, 4200.0)
 
 TARGET = sys.argv[1]
@@ -35,18 +34,16 @@ def chi2_zoom(fit):
 
 
 def components(fit):
-    comps = [
-        ("disk", "AGN power law", PLOT_COLORS["agn_disk"], "--"),
-        ("host", "Host stellar", PLOT_COLORS["host"], "-"),
-        ("lines", "AGN lines", PLOT_COLORS["agn_lines"], "-"),
-        ("feii", "Fe II", PLOT_COLORS["feii"], "-"),
-    ]
-    out = [(to_flambda(fit, key), label, color, ls) for key, label, color, ls in comps]
+    # The high-order Balmer series is broad-line emission: drawn with the AGN lines, as in jaxsedfit's plots.
     series = to_flambda(fit, "balmer_series") if "balmer_series" in fit else np.zeros_like(fit["wave_obs"])
-    out.append((to_flambda(fit, "balmer") - series, "Balmer continuum", PLOT_COLORS["balmer"], "-"))
-    if "balmer_series" in fit:
-        out.append((series, "High-order Balmer series", SERIES_COLOR, "-"))
-    return out
+    lines_label = "AGN lines (incl. high-order Balmer)" if "balmer_series" in fit else "AGN lines"
+    return [
+        (to_flambda(fit, "disk"), "AGN power law", PLOT_COLORS["agn_disk"], "--"),
+        (to_flambda(fit, "host"), "Host stellar", PLOT_COLORS["host"], "-"),
+        (to_flambda(fit, "lines") + series, lines_label, PLOT_COLORS["agn_lines"], "-"),
+        (to_flambda(fit, "feii"), "Fe II", PLOT_COLORS["feii"], "-"),
+        (to_flambda(fit, "balmer") - series, "Balmer continuum", PLOT_COLORS["balmer"], "-"),
+    ]
 
 
 def draw(ax, fit, xlim, title, features_only=False):
