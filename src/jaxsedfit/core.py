@@ -3121,16 +3121,27 @@ class JAXSEDFit:
         plotter.f_pl_model_intrinsic = plotter.f_pl_model
         plotter.f_fe_mgii_model = component("spectral_feii_model")
         plotter.f_fe_balmer_model = np.zeros_like(wave_rest)
-        plotter.f_bc_model = component("spectral_balmer_model")
+        # The high-order Balmer series is broad-line emission, so the plot draws it with the
+        # broad and total lines instead of with the Balmer continuum.
+        series_component = component("spectral_balmer_series_model")
+        series_draws = spectrum_draws("spectral_balmer_series_model")
+
+        def with_series(draws, sign):
+            """Add (sign 1) or remove (sign -1) the high-order Balmer series draws."""
+            if draws is None or series_draws is None:
+                return draws
+            return draws + sign * series_draws
+
+        plotter.f_bc_model = component("spectral_balmer_model") - series_component
         spectral_line_site = "spectral_line_model_aperture" if "spectral_line_model_aperture" in pred else "spectral_line_model"
-        plotter.f_line_model = component(spectral_line_site)
+        plotter.f_line_model = component(spectral_line_site) + series_component
         spectral_broad_line_site = "spectral_line_model_broad"
         spectral_narrow_line_site = (
             "spectral_line_model_narrow_aperture"
             if "spectral_line_model_narrow_aperture" in pred
             else "spectral_line_model_narrow"
         )
-        broad_line_component = component(spectral_broad_line_site)
+        broad_line_component = component(spectral_broad_line_site) + series_component
         narrow_line_component = component(spectral_narrow_line_site)
         spec_torus_component = component("spec_torus_model_fluxes")
         custom_components = {
@@ -3189,12 +3200,12 @@ class JAXSEDFit:
         if disk_band is not None:
             pred_bands["PL"] = disk_band
             pred_bands["PL_intrinsic"] = disk_band
-        for key, site in (
-            ("FeII", "spectral_feii_model"),
-            ("Balmer_cont", "spectral_balmer_model"),
-            ("lines", spectral_line_site),
+        for key, site, series_sign in (
+            ("FeII", "spectral_feii_model", 0),
+            ("Balmer_cont", "spectral_balmer_model", -1),
+            ("lines", spectral_line_site, 1),
         ):
-            band = band_from_draws(spectrum_draws(site))
+            band = band_from_draws(with_series(spectrum_draws(site), series_sign))
             if band is not None:
                 pred_bands[key] = band
         torus_draw_values = spectrum_draws("spec_torus_model_fluxes") if keep_component(spec_torus_component) else obs_sed_draws("torus_obs_sed")
@@ -3225,12 +3236,12 @@ class JAXSEDFit:
             )
             if keep_component(model)
         }
-        for name, site in (
-            ("broad_lines", spectral_broad_line_site),
-            ("narrow_lines", spectral_narrow_line_site),
+        for name, site, series_sign in (
+            ("broad_lines", spectral_broad_line_site, 1),
+            ("narrow_lines", spectral_narrow_line_site, 0),
         ):
             if name in plotter.custom_line_components:
-                band = band_from_draws(spectrum_draws(site))
+                band = band_from_draws(with_series(spectrum_draws(site), series_sign))
                 if band is not None:
                     pred_bands[name] = band
         plotter.pred_bands = pred_bands

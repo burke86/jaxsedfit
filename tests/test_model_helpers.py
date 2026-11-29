@@ -2525,6 +2525,7 @@ def test_plot_spectrum_adapts_joint_predictive(monkeypatch):
         captured["err_effective"] = np.asarray(self.err_effective)
         captured["host"] = np.asarray(self.host)
         captured["line"] = np.asarray(self.f_line_model)
+        captured["bc"] = np.asarray(self.f_bc_model)
         captured["custom_components"] = dict(self.custom_components)
         captured["custom_line_components"] = dict(self.custom_line_components)
         captured["pred_bands"] = self.pred_bands
@@ -2678,6 +2679,28 @@ def test_plot_spectrum_adapts_joint_predictive(monkeypatch):
     }
     assert fitter.plot_spectrum(show_plot=False, plot_residual=False) == "fig"
     np.testing.assert_allclose(captured["host"], host_before)
+
+    # The high-order Balmer series is drawn with the broad and total lines, not the Balmer continuum.
+    line_before = captured["line"]
+    broad_before = captured["custom_line_components"]["broad_lines"]
+    series_mjy = np.asarray([0.0, 0.1, 0.3])
+    fitter.predict = lambda posterior="latest", *, extra_return_sites=(): {
+        **_fake_predict(posterior, extra_return_sites=extra_return_sites),
+        "spectral_balmer_model": np.asarray([[1.0, 0.6, 0.4], [1.0, 0.6, 0.4]]),
+        "spectral_balmer_series_model": np.asarray([series_mjy, series_mjy]),
+    }
+    assert fitter.plot_spectrum(show_plot=False, plot_residual=False) == "fig"
+    rest_wave_obs = np.asarray([4000.0, 5000.0, 6000.0])
+    series_plot = JAXSEDFit._mjy_to_rest_flambda_1e17(rest_wave_obs, 2.0 * series_mjy, 1.0)
+    np.testing.assert_allclose(
+        captured["bc"],
+        JAXSEDFit._mjy_to_rest_flambda_1e17(rest_wave_obs, 2.0 * (np.asarray([1.0, 0.6, 0.4]) - series_mjy), 1.0),
+    )
+    np.testing.assert_allclose(captured["line"], line_before + series_plot)
+    np.testing.assert_allclose(captured["custom_line_components"]["broad_lines"], broad_before + series_plot)
+    bc_lo, bc_hi = captured["pred_bands"]["Balmer_cont"]
+    np.testing.assert_allclose(bc_lo, captured["bc"])
+    np.testing.assert_allclose(bc_hi, captured["bc"])
 
 
 def test_spectral_plot_psf_photometry_rejects_duplicate_band():
