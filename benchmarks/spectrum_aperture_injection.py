@@ -60,7 +60,10 @@ def _spectra(table, rows, scenario):
         elif scenario == "host_gradient":
             flux = flux + (x**0.33 - 1.0) * gal
         elif scenario.startswith("fiber_capture"):
-            from jaxsedfit.preload import SPEC_CAPTURE_LOG_R_GRID, spectral_aperture_capture_tables
+            from jaxsedfit.context.spectral_data import (
+                SPEC_CAPTURE_LOG_R_GRID,
+                spectral_aperture_capture_tables,
+            )
 
             table, _ = spectral_aperture_capture_tables([FIBER_DIAMETER], [SEEING_FWHM], ["point_source"])
             f = float(np.interp(np.log(HOST_SCALE_TRUE), SPEC_CAPTURE_LOG_R_GRID, table[0]))

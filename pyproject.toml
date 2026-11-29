@@ -40,8 +40,8 @@ ns = [
 ]
 
 [project.scripts]
-jaxsedfit = "jaxsedfit.run:main"
-jaxsedfit-benchmark = "jaxsedfit.benchmark:main"
+jaxsedfit = "jaxsedfit.cli:main"
+jaxsedfit-benchmark = "jaxsedfit.validation.chimera:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

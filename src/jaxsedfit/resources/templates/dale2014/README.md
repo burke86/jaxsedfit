@@ -14,4 +14,4 @@ Current bundled files:
 - `spectra.0.00AGN.dat`
 - `stellar_SED_age13Gyr_tau10Gyr.spec`
 
-These files are used by the JAX host-dust loader in `jaxsedfit.preload`.
+These files are used by the JAX host-dust loader in `jaxsedfit.context.templates`.

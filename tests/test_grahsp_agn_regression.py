@@ -14,15 +14,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from jaxsedfit.config import EmissionLineTemplate, FeIITemplate
-from jaxsedfit.model import (
-    _apply_biattenuation,
-    _attenuation_curve,
-    _balmer_continuum_jax,
-    _line_gaussians,
-    _powerlaw_jax,
-    _torus_component,
-)
-from jaxsedfit.preload import _TEMPLATE_CACHE, _load_templates
+from jaxsedfit.model.dust import _apply_biattenuation, _attenuation_curve
+from jaxsedfit.model.agn import _balmer_continuum_jax, _powerlaw_jax, _torus_component
+from jaxsedfit.model.line_profiles import _line_gaussians
+from jaxsedfit.context.templates import _TEMPLATE_CACHE, _load_templates
 
 
 GRAHSP_COMMIT = "7d35f5232ac9918a785e8dfe75dff693ab246daf"
@@ -212,7 +207,7 @@ def test_balmer_continuum_matches_grahsp_activatelines_static_reference():
     """
     wave_a = np.asarray([2000.0, 2400.0, 2500.0])
     expected_per_a = np.asarray([1.0402884492667541, 1.532217526900752, 1.6332469423985052])
-    from jaxsedfit.balmer import balmer_continuum_unbroadened
+    from jaxsedfit.spectral.balmer import balmer_continuum_unbroadened
 
     sharp = np.asarray(balmer_continuum_unbroadened(wave_a, 2.0, 1.0, 15000.0))
     np.testing.assert_allclose(sharp, expected_per_a, rtol=2.0e-4)

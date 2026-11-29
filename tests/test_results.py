@@ -2,7 +2,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from jaxsedfit.results import PredictionResult
+from jaxsedfit.fitting.results import PredictionResult
 
 
 def test_prediction_result_satisfies_mapping_contract():

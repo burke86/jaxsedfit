@@ -9,7 +9,7 @@ import numpyro
 import numpyro.distributions as dist
 from numpyro.handlers import seed, substitute, trace
 
-from jaxsedfit.balmer import (
+from jaxsedfit.spectral.balmer import (
     BALMER_EDGE_A,
     BALMER_SERIES_CASE_B_RATIO,
     BALMER_SERIES_EDGE_DENSITY_PER_HBETA,
@@ -26,10 +26,12 @@ from jaxsedfit.balmer import (
     render_balmer_series,
     render_balmer_series_direct,
 )
-from jaxsedfit.model import NATIVE_BALMER_SERIES_SCALE, _line_gaussians, _native_balmer_series
-from jaxsedfit.spectral_defaults import DEFAULT_LINE_PRIOR_ROWS
-from jaxsedfit.spectral_model import _broad_line_mask
-from jaxsedfit.spectroscopy import (
+from jaxsedfit.model.constants import NATIVE_BALMER_SERIES_SCALE
+from jaxsedfit.model.line_profiles import _line_gaussians
+from jaxsedfit.model.agn import _native_balmer_series
+from jaxsedfit.spectral.defaults import DEFAULT_LINE_PRIOR_ROWS
+from jaxsedfit.spectral.model import _broad_line_mask
+from jaxsedfit.spectral.api import (
     SpectralComponentConfig,
     evaluate_joint_spectral_components,
     render_joint_feature_state,
@@ -334,8 +336,8 @@ def test_photometric_model_with_balmer_series_is_finite_and_continuous_at_high_r
     from test_model_assembly import _cfg, _patch_ssp
 
     from jaxsedfit.config import EmissionLineTemplate, FilterCurve, FilterSet
-    from jaxsedfit.model import grahsp_photometric_model
-    from jaxsedfit.preload import build_model_context
+    from jaxsedfit.model.sed import grahsp_photometric_model
+    from jaxsedfit.context.build import build_model_context
 
     _patch_ssp(monkeypatch)
     names = ["b1", "b2", "b3", "b4"]

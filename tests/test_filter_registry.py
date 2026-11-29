@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from jaxsedfit.filters import load_filter_curve, vendored_filter_registry
+from jaxsedfit.data.filters import load_filter_curve, vendored_filter_registry
 
 
 NEW_FILTER_NAMES = (

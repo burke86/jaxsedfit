@@ -1,11 +1,11 @@
 Spectroscopy Engine
 ===================
 
-.. currentmodule:: jaxsedfit.spectroscopy
+.. currentmodule:: jaxsedfit.spectral.api
 
 The functions on this page are the supported integration boundary for detailed
 quasar spectral modeling. External fitters should use these names instead of
-importing implementation helpers from the ``spectral_*`` modules.
+importing implementation helpers from the other :mod:`jaxsedfit.spectral` submodules.
 
 .. autoclass:: SpectralComponentConfig
    :members:

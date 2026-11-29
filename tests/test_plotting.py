@@ -7,7 +7,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 import numpy as np
 import pytest
 
-from jaxsedfit.plotting import (
+from jaxsedfit.plotting.sed import (
     PLOT_COLORS,
     _COMPONENT_STYLE,
     _STANDARDIZED_RESIDUAL_LABEL,
@@ -19,7 +19,7 @@ from jaxsedfit.plotting import (
     plot_fit_sed,
     plot_trace,
 )
-from jaxsedfit.spectral_plotting import (
+from jaxsedfit.plotting.spectral import (
     _TOTAL_LINES_COLOR,
     _spectral_component_color,
     _spectral_component_linewidth,
@@ -318,7 +318,7 @@ def test_plot_fit_sed_uses_likelihood_photometry_and_saved_chi2():
     assert chi2_labels[0].get_color() == "black"
 
     # Exercise the public API as well as the single-panel layout.
-    from jaxsedfit.core import JAXSEDFit
+    from jaxsedfit.fitting.core import JAXSEDFit
 
     single = JAXSEDFit.plot_sed(fitter, plot_residual=False)
     assert len(single.axes) == 1
@@ -565,20 +565,9 @@ def test_grouped_trace_samples_hide_internal_reparameterization_sites():
 
 
 def test_jaxsedfit_corner_and_trace_methods_delegate(monkeypatch):
-    import jaxsedfit.plotting as plotting
-
-    missing = object()
-    package = sys.modules["jaxsedfit"]
-    original_core_module = sys.modules.get("jaxsedfit.core", missing)
-    original_core_attribute = getattr(package, "core", missing)
-    model = types.ModuleType("jaxsedfit.model")
-    model.grahsp_photometric_model = lambda *args, **kwargs: None
-    preload = types.ModuleType("jaxsedfit.preload")
-    preload.ModelContext = object
-    preload.build_model_context = lambda config: None
-    monkeypatch.setitem(sys.modules, "jaxsedfit.model", model)
-    monkeypatch.setitem(sys.modules, "jaxsedfit.preload", preload)
-    sys.modules.pop("jaxsedfit.core", None)
+    import jaxsedfit.plotting.sed as plotting
+    from jaxsedfit.fitting.core import JAXSEDFit
+    from jaxsedfit.fitting.results import FitResult, PredictionResult
 
     calls = {}
 
@@ -594,38 +583,25 @@ def test_jaxsedfit_corner_and_trace_methods_delegate(monkeypatch):
         calls["sed"] = (fitter, kwargs)
         return "sed"
 
-    try:
-        from jaxsedfit.core import JAXSEDFit
-        from jaxsedfit.results import FitResult, PredictionResult
+    # The fitter methods import these lazily from jaxsedfit.plotting.sed.
+    monkeypatch.setattr(plotting, "plot_corner", _plot_corner)
+    monkeypatch.setattr(plotting, "plot_trace", _plot_trace)
+    monkeypatch.setattr(plotting, "plot_fit_sed", _plot_fit_sed)
+    fitter = object.__new__(JAXSEDFit)
+    fitter.predict = lambda **kwargs: {"pred_fluxes": np.array([[1.0], [3.0]])}
 
-        monkeypatch.setattr(plotting, "plot_corner", _plot_corner)
-        monkeypatch.setattr(plotting, "plot_trace", _plot_trace)
-        monkeypatch.setattr(plotting, "plot_fit_sed", _plot_fit_sed)
-        fitter = object.__new__(JAXSEDFit)
-        fitter.predict = lambda **kwargs: {"pred_fluxes": np.array([[1.0], [3.0]])}
-
-        assert fitter.plot_sed(output_path="sed.pdf") == "sed"
-        assert fitter.plot_corner(output_path="corner.pdf", params=["alpha"]) == "corner"
-        assert fitter.plot_trace(output_path="trace.pdf", params=["beta"]) == "trace"
-        result = FitResult(fitter=fitter, samples={}, median={}, method="map")
-        pred = result.predict()
-        assert isinstance(pred, PredictionResult)
-        np.testing.assert_allclose(pred.median["pred_fluxes"], [2.0])
-        assert result.plot_corner(output_path="result_corner.pdf") == "corner"
-        assert result.plot_trace(output_path="result_trace.pdf") == "trace"
-        assert calls["sed"][0] is fitter
-        assert calls["sed"][1]["output_path"] == "sed.pdf"
-        assert calls["corner"][0] is fitter
-        assert calls["corner"][1]["output_path"] == "result_corner.pdf"
-        assert calls["trace"][0] is fitter
-        assert calls["trace"][1]["output_path"] == "result_trace.pdf"
-    finally:
-        if original_core_module is missing:
-            sys.modules.pop("jaxsedfit.core", None)
-        else:
-            sys.modules["jaxsedfit.core"] = original_core_module
-        if original_core_attribute is missing:
-            if hasattr(package, "core"):
-                delattr(package, "core")
-        else:
-            package.core = original_core_attribute
+    assert fitter.plot_sed(output_path="sed.pdf") == "sed"
+    assert fitter.plot_corner(output_path="corner.pdf", params=["alpha"]) == "corner"
+    assert fitter.plot_trace(output_path="trace.pdf", params=["beta"]) == "trace"
+    result = FitResult(fitter=fitter, samples={}, median={}, method="map")
+    pred = result.predict()
+    assert isinstance(pred, PredictionResult)
+    np.testing.assert_allclose(pred.median["pred_fluxes"], [2.0])
+    assert result.plot_corner(output_path="result_corner.pdf") == "corner"
+    assert result.plot_trace(output_path="result_trace.pdf") == "trace"
+    assert calls["sed"][0] is fitter
+    assert calls["sed"][1]["output_path"] == "sed.pdf"
+    assert calls["corner"][0] is fitter
+    assert calls["corner"][1]["output_path"] == "result_corner.pdf"
+    assert calls["trace"][0] is fitter
+    assert calls["trace"][1]["output_path"] == "result_trace.pdf"

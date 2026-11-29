@@ -35,8 +35,8 @@ import numpy as np
 from numpyro import handlers
 
 from .config import FitConfig, Observation, PhotometryData
-from .model import evaluate_sed_model
-from .preload import ModelContext, build_model_context
+from .model.sed import evaluate_sed_model
+from .context.build import ModelContext, build_model_context
 
 __all__ = ["SimulationResult", "make_simulator", "simulate", "simulation_config"]
 
@@ -214,7 +214,7 @@ def simulate(
     include_spectral_lines : bool
         Include emission-line contributions to the band fluxes.
     context : ModelContext, optional
-        Reuse a context from :func:`jaxsedfit.preload.build_model_context`.
+        Reuse a context from :func:`jaxsedfit.context.build.build_model_context`.
 
     Returns
     -------

@@ -21,17 +21,16 @@ import numpy as np
 import pytest
 from numpyro.handlers import seed, substitute, trace
 
-from jaxsedfit.config import AGNConfig, FeIITemplate, FilterSet
-from jaxsedfit.preload import (
+from jaxsedfit.config import FEII_TEMPLATE_NAME, AGNConfig, FeIITemplate, FilterSet
+from jaxsedfit.context.build import build_model_context
+from jaxsedfit.context.templates import (
+    _TEMPLATE_CACHE,
     FEII_OPTICAL_BAND_A,
     FEII_OPTICAL_BAND_MEAN,
-    FEII_TEMPLATE_NAME,
-    _TEMPLATE_CACHE,
     _load_templates,
-    build_model_context,
 )
-from jaxsedfit.spectral_model import FEII_UV_OPTICAL_SPLIT_A, _fe_template_component, feii_optical_scale
-from jaxsedfit.spectroscopy import SpectralComponentConfig, evaluate_joint_spectral_components
+from jaxsedfit.spectral.api import SpectralComponentConfig, evaluate_joint_spectral_components
+from jaxsedfit.spectral.model import FEII_UV_OPTICAL_SPLIT_A, _fe_template_component, feii_optical_scale
 
 from test_model_assembly import _cfg, _deterministic_trace, _fixed_component_data, _patch_ssp, _site
 
@@ -291,7 +290,7 @@ def test_native_sed_feii_is_the_template_times_the_amplitude(monkeypatch):
 
 
 def test_joint_spectral_and_native_feii_use_the_same_template(monkeypatch):
-    import jaxsedfit.model as model_module
+    import jaxsedfit.model.joint_spectrum as model_module
 
     contexts = _contexts(monkeypatch)
     _, context = contexts["joint"]
@@ -302,7 +301,7 @@ def test_joint_spectral_and_native_feii_use_the_same_template(monkeypatch):
         seen.append((np.asarray(feii_wave), np.asarray(feii_flux)))
         return real(wave_obs, redshift, continuum_mjy, cfg, prior_config, feii_wave, feii_flux, *args, **kwargs)
 
-    monkeypatch.setattr("jaxsedfit.model._evaluate_spectral_components", _spy)
+    monkeypatch.setattr("jaxsedfit.model.sed._evaluate_spectral_components", _spy)
     _deterministic_trace(context, _fixed_component_data())
     assert seen
     for feii_wave, feii_flux in seen:

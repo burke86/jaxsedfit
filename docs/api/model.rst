@@ -1,7 +1,15 @@
 Model Package
 =============
 
-.. currentmodule:: jaxsedfit.model
+.. currentmodule:: jaxsedfit.model.sed
+
+The SED model is the package :mod:`jaxsedfit.model`. Its entry points live in
+:mod:`jaxsedfit.model.sed`, and the physics sits in one submodule per component:
+``stellar``, ``sfh`` and ``metallicity`` (host stars), ``agn`` and
+``agn_variability``, ``nebular``, ``dust``, ``line_profiles``, ``photometry``
+(redshifting, IGM and filters), ``aperture``, ``joint_spectrum``, ``likelihood``,
+``priors``, ``cosmology`` and ``constants``. ``from jaxsedfit.model import <name>``
+still works for every name of the former single module.
 
 Preferred Public Names
 ----------------------
@@ -21,6 +29,6 @@ Compatibility Names
 
 .. autofunction:: evaluate_photometric_state
 
-.. autofunction:: photometric_loglike
+.. autofunction:: jaxsedfit.model.likelihood.photometric_loglike
 
-.. autofunction:: spectroscopic_loglike
+.. autofunction:: jaxsedfit.model.likelihood.spectroscopic_loglike

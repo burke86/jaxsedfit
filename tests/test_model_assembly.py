@@ -21,9 +21,18 @@ from jaxsedfit.config import (
     PriorConfig,
     SpectroscopyData,
 )
-from jaxsedfit.core import JAXSEDFit
-from jaxsedfit.model import GRAHSP_PL_BEND_LOC_A, GRAHSP_PL_BEND_WIDTH, GRAHSP_PL_CUTOFF_A, _project_filters, _project_fixed_cached_local_line_filters, _project_fixed_cached_local_nebular_line_filters, _project_local_line_filters, _project_integrated_local_line_filters, _redshift_to_obs, evaluate_photometric_state, grahsp_photometric_model
-from jaxsedfit.preload import build_model_context
+from jaxsedfit.fitting.core import JAXSEDFit
+from jaxsedfit.model.constants import GRAHSP_PL_BEND_LOC_A, GRAHSP_PL_BEND_WIDTH, GRAHSP_PL_CUTOFF_A
+from jaxsedfit.model.photometry import (
+    _project_filters,
+    _project_fixed_cached_local_line_filters,
+    _project_fixed_cached_local_nebular_line_filters,
+    _project_local_line_filters,
+    _project_integrated_local_line_filters,
+    _redshift_to_obs,
+)
+from jaxsedfit.model.sed import evaluate_photometric_state, grahsp_photometric_model
+from jaxsedfit.context.build import build_model_context
 
 
 def _patch_ssp(monkeypatch):
@@ -33,9 +42,9 @@ def _patch_ssp(monkeypatch):
         ssp_wave = np.array([100.0, 500.0, 900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 6))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._HOST_BASIS_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._HOST_BASIS_CACHE", {})
 
 
 def _cfg(
@@ -804,7 +813,9 @@ def test_host_kinematics_default_off_skips_broadening_call(monkeypatch):
     def _raise_if_called(*args, **kwargs):
         raise AssertionError("host broadening should be skipped when fit_host_kinematics=False")
 
-    monkeypatch.setattr("jaxsedfit.model._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.agn._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.joint_spectrum._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.sed._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
     context = build_model_context(_cfg(fit_agn=False))
     tr = _deterministic_trace(context, {"log_ebv_gal": _log_positive(0.2), "dust_alpha": np.array(2.0)})
 
@@ -819,7 +830,9 @@ def test_host_kinematics_flag_ignored_for_photometry_only(monkeypatch):
     def _raise_if_called(*args, **kwargs):
         raise AssertionError("host broadening should be skipped for photometry-only SED fits")
 
-    monkeypatch.setattr("jaxsedfit.model._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.agn._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.joint_spectrum._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.sed._shift_and_broaden_single_spectrum_lnlam", _raise_if_called)
     context = build_model_context(_cfg(fit_agn=False, fit_host_kinematics=True))
     tr = _deterministic_trace(context, {"log_ebv_gal": _log_positive(0.2), "dust_alpha": np.array(2.0)})
 
@@ -836,7 +849,9 @@ def test_host_kinematics_enabled_with_spectroscopy_samples_and_broadens(monkeypa
         calls["n"] += 1
         return spectrum
 
-    monkeypatch.setattr("jaxsedfit.model._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
+    monkeypatch.setattr("jaxsedfit.model.agn._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
+    monkeypatch.setattr("jaxsedfit.model.joint_spectrum._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
+    monkeypatch.setattr("jaxsedfit.model.sed._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
     context = build_model_context(_cfg(fit_agn=False, fit_host_kinematics=True, spectroscopy_enabled=True))
     tr = _deterministic_trace(
         context,
@@ -880,8 +895,8 @@ def test_joint_continuum_stage_keeps_feii_and_balmer_but_omits_lines(monkeypatch
 
 
 def test_stage_one_keeps_smooth_features_but_omits_lines_and_bal(monkeypatch):
-    from jaxsedfit.spectral_defaults import build_default_bal_components
-    from jaxsedfit.spectroscopy import make_custom_component
+    from jaxsedfit.spectral.defaults import build_default_bal_components
+    from jaxsedfit.spectral.api import make_custom_component
 
     _patch_ssp(monkeypatch)
     cfg = _cfg(fit_host=False, spectroscopy_enabled=True)
@@ -920,13 +935,13 @@ def test_stage_one_keeps_smooth_features_but_omits_lines_and_bal(monkeypatch):
 
 
 def test_agn_only_context_skips_host_ssp_loading(monkeypatch):
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._HOST_BASIS_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._HOST_BASIS_CACHE", {})
 
     def _raise_if_called(*args, **kwargs):
         raise AssertionError("AGN-only contexts should not load host SSP templates")
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", _raise_if_called)
     context = build_model_context(_cfg(fit_host=False))
 
     assert context.ssp_data.ssp_flux.shape == (1, 1, 1)
@@ -936,13 +951,13 @@ def test_agn_only_context_skips_host_ssp_loading(monkeypatch):
 
 def test_host_only_context_skips_agn_template_loading(monkeypatch):
     _patch_ssp(monkeypatch)
-    monkeypatch.setattr("jaxsedfit.preload._TEMPLATE_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._REST_TEMPLATE_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.templates._TEMPLATE_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.templates._REST_TEMPLATE_CACHE", {})
 
     def _raise_loadtxt(*args, **kwargs):
         raise AssertionError("Host-only contexts should not load FeII or AGN emission-line templates")
 
-    monkeypatch.setattr("jaxsedfit.preload.np.loadtxt", _raise_loadtxt)
+    monkeypatch.setattr("jaxsedfit.context.templates.np.loadtxt", _raise_loadtxt)
     context = build_model_context(_cfg(fit_agn=False))
 
     assert np.allclose(np.asarray(context.feii_template_on_rest_jax, dtype=float), 0.0)
@@ -955,7 +970,8 @@ def test_disabled_balmer_continuum_skips_balmer_kernel(monkeypatch):
     def _raise_if_called(*args, **kwargs):
         raise AssertionError("Balmer continuum should be skipped unless fit_balmer_continuum=True")
 
-    monkeypatch.setattr("jaxsedfit.model._balmer_continuum_jax", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.agn._balmer_continuum_jax", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.sed._balmer_continuum_jax", _raise_if_called)
     context = build_model_context(_cfg(fit_balmer_continuum=False))
     tr = _deterministic_trace(
         context,
@@ -980,7 +996,8 @@ def test_feii_broadening_default_off_uses_direct_template(monkeypatch):
     def _raise_if_called(*args, **kwargs):
         raise AssertionError("FeII broadening should be skipped unless fit_feii_broadening=True")
 
-    monkeypatch.setattr("jaxsedfit.model._feii_component", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.agn._feii_component", _raise_if_called)
+    monkeypatch.setattr("jaxsedfit.model.sed._feii_component", _raise_if_called)
     context = build_model_context(_cfg(fit_feii_broadening=False))
     tr = _deterministic_trace(
         context,
@@ -1006,7 +1023,8 @@ def test_feii_broadening_enabled_samples_and_calls_kernel(monkeypatch):
         calls["n"] += 1
         return norm * template_flux_on_wave
 
-    monkeypatch.setattr("jaxsedfit.model._feii_component", _identity_feii)
+    monkeypatch.setattr("jaxsedfit.model.agn._feii_component", _identity_feii)
+    monkeypatch.setattr("jaxsedfit.model.sed._feii_component", _identity_feii)
     context = build_model_context(_cfg(fit_feii_broadening=True))
     tr = _deterministic_trace(context, _fixed_component_data())
 
@@ -1042,13 +1060,14 @@ def test_spectral_engine_owns_feii_and_balmer_components(monkeypatch):
         zeros = jnp.zeros_like(jnp.asarray(context.fluxes))
         return zeros, zeros, zeros
 
-    monkeypatch.setattr("jaxsedfit.model._feii_component", _raise_native_feii)
-    monkeypatch.setattr("jaxsedfit.model._balmer_continuum_jax", _raise_native_balmer)
-    monkeypatch.setattr("jaxsedfit.model._evaluate_spectral_components", _stub_spectral_engine)
-    monkeypatch.setattr(
-        "jaxsedfit.model._project_spectral_smooth_state_filters",
-        _stub_smooth_feature_photometry,
-    )
+    monkeypatch.setattr("jaxsedfit.model.agn._feii_component", _raise_native_feii)
+    monkeypatch.setattr("jaxsedfit.model.sed._feii_component", _raise_native_feii)
+    monkeypatch.setattr("jaxsedfit.model.agn._balmer_continuum_jax", _raise_native_balmer)
+    monkeypatch.setattr("jaxsedfit.model.sed._balmer_continuum_jax", _raise_native_balmer)
+    monkeypatch.setattr("jaxsedfit.model.joint_spectrum._evaluate_spectral_components", _stub_spectral_engine)
+    monkeypatch.setattr("jaxsedfit.model.sed._evaluate_spectral_components", _stub_spectral_engine)
+    monkeypatch.setattr("jaxsedfit.model.joint_spectrum._project_spectral_smooth_state_filters", _stub_smooth_feature_photometry)
+    monkeypatch.setattr("jaxsedfit.model.sed._project_spectral_smooth_state_filters", _stub_smooth_feature_photometry)
 
     cfg = _cfg(
         spectroscopy_enabled=True,
@@ -1134,7 +1153,8 @@ def test_component_prediction_uses_fast_fixed_filter_projection(monkeypatch):
     def _raise_project_filters(*args, **kwargs):
         raise AssertionError("Component photometry should use fixed projection matrices.")
 
-    monkeypatch.setattr("jaxsedfit.model._project_filters", _raise_project_filters)
+    monkeypatch.setattr("jaxsedfit.model.photometry._project_filters", _raise_project_filters)
+    monkeypatch.setattr("jaxsedfit.model.sed._project_filters", _raise_project_filters)
     tr = _deterministic_trace(context, data)
 
     assert np.all(np.isfinite(_site(tr, "pred_fluxes")))
@@ -1492,7 +1512,7 @@ def test_differential_attenuation_dims_young_light_into_dust(monkeypatch):
 
 
 def test_spectrum_agn_variability_factor_is_bluer_when_brighter():
-    from jaxsedfit.model import _spectrum_agn_variability_factor
+    from jaxsedfit.model.agn_variability import _spectrum_agn_variability_factor
 
     rest = np.array([1500.0, 3000.0, 5100.0, 10000.0, 1.0e5])
     bright = np.asarray(_spectrum_agn_variability_factor(np.log(1.3), 0.5, rest, 5100.0))
@@ -1524,7 +1544,7 @@ def _variability_cfg(n_spectra):
 
 @pytest.mark.parametrize("n_spectra", [1, 2])
 def test_spectrum_agn_variability_rescales_disk_and_torus_not_host(monkeypatch, n_spectra):
-    from jaxsedfit.model import _spectrum_agn_variability_factor
+    from jaxsedfit.model.agn_variability import _spectrum_agn_variability_factor
 
     _patch_ssp(monkeypatch)
     base_cfg = _variability_cfg(n_spectra)
@@ -1569,7 +1589,7 @@ def test_spectrum_agn_variability_rescales_disk_and_torus_not_host(monkeypatch, 
 
 @pytest.mark.parametrize("joint", [False, True])
 def test_variability_component_sums_responsive_agn_parts(monkeypatch, joint):
-    from jaxsedfit.model import _broad_line_responsivity
+    from jaxsedfit.model.agn_variability import _broad_line_responsivity
 
     _patch_ssp(monkeypatch)
     cfg = _variability_cfg(1) if joint else _cfg()
@@ -1602,7 +1622,7 @@ def test_variability_component_sums_responsive_agn_parts(monkeypatch, joint):
 
 
 def test_broad_line_responsivity_follows_line_families():
-    from jaxsedfit.model import _broad_line_responsivity
+    from jaxsedfit.model.agn_variability import _broad_line_responsivity
 
     resp = {"broad_uv": 0.3, "broad_mgii": 0.45, "broad_balmer": 0.65}
     got = np.asarray(_broad_line_responsivity(resp, np.array([1549.0, 2798.0, 4861.0, 6563.0])))
@@ -1611,7 +1631,7 @@ def test_broad_line_responsivity_follows_line_families():
 
 def test_spectral_engine_applies_variability_factors_to_broad_features_only():
     from numpyro.handlers import seed as nseed, substitute as nsub
-    from jaxsedfit.spectral_components import SpectralComponentConfig, evaluate_joint_spectral_components
+    from jaxsedfit.spectral.components import SpectralComponentConfig, evaluate_joint_spectral_components
 
     wave = np.linspace(4000.0, 7000.0, 400)
     cfg = SpectralComponentConfig(use_lines=True, tied_lines=True, use_feii=False, use_balmer_continuum=False)
@@ -1632,7 +1652,7 @@ def test_spectral_engine_applies_variability_factors_to_broad_features_only():
 
 @pytest.mark.parametrize("calibration", ["point_source", "aperture"])
 def test_spectrum_aperture_and_seeing_set_host_and_agn_capture(monkeypatch, calibration):
-    from jaxsedfit.preload import spectral_aperture_capture_tables
+    from jaxsedfit.context.spectral_data import spectral_aperture_capture_tables
 
     _patch_ssp(monkeypatch)
     base_cfg = _cfg(spectroscopy_enabled=True, n_wave=256)
@@ -1653,7 +1673,7 @@ def test_spectrum_aperture_and_seeing_set_host_and_agn_capture(monkeypatch, cali
     )
 
     host_table, agn_capture = spectral_aperture_capture_tables([3.0], [1.5], [calibration])
-    from jaxsedfit.preload import SPEC_CAPTURE_LOG_R_GRID
+    from jaxsedfit.context.spectral_data import SPEC_CAPTURE_LOG_R_GRID
 
     expected_host = np.interp(np.log(2.0), SPEC_CAPTURE_LOG_R_GRID, host_table[0])
     np.testing.assert_allclose(_site(tr, "spectrum_host_capture_fraction"), [expected_host], rtol=1e-8)

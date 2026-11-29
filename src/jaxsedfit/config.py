@@ -16,8 +16,8 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import numpyro.distributions as dist
 
-from .spectral_contract import SpectrumConfig
-from .spectral_reparameterization import TruncatedLogNormal
+from .spectral.contract import SpectrumConfig
+from .spectral.reparameterization import TruncatedLogNormal
 
 
 @dataclass
@@ -418,7 +418,7 @@ class AGNConfig:
 
     def __post_init__(self) -> None:
         """Normalize nested template sections."""
-        from .spectral_custom_components import (
+        from .spectral.custom_components import (
             CustomComponentSpec,
             CustomLineComponentSpec,
             SpectralComponentSpec,
@@ -1333,9 +1333,7 @@ def serialize_config(value: Any) -> Any:
     prior = _numpyro_distribution_to_mapping(value)
     if prior is not None:
         return serialize_config(prior)
-    if hasattr(value, "to_state") and value.__class__.__module__.endswith(
-        "spectral_custom_components"
-    ):
+    if hasattr(value, "to_state") and value.__class__.__module__ == "jaxsedfit.spectral.custom_components":
         return serialize_config(value.to_state())
     if is_dataclass(value):
         return {

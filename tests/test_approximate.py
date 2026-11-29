@@ -4,7 +4,7 @@ import numpy as np
 import numpyro
 import numpyro.distributions as dist
 
-from jaxsedfit.approximate import gaussian_vi, laplace_draws, latent_sites, site_transforms
+from jaxsedfit.fitting.approximate import gaussian_vi, laplace_draws, latent_sites, site_transforms
 
 # Conjugate model: mu ~ N(0, 2), y_i ~ N(mu, 0.5). The posterior of mu is exactly Gaussian.
 Y = jnp.array([1.2, 0.8, 1.1, 0.9, 1.4])

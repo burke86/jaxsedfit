@@ -3,12 +3,12 @@ Available telescopes and filters
 
 JAXSEDFit ships the filter transmission curves listed below. Pass the
 canonical name—or one of the displayed aliases—to
-:func:`jaxsedfit.filters.load_filter_curve`, or pass several names to
-:func:`jaxsedfit.filters.load_filter_curves`:
+:func:`jaxsedfit.data.filters.load_filter_curve`, or pass several names to
+:func:`jaxsedfit.data.filters.load_filter_curves`:
 
 .. code-block:: python
 
-   from jaxsedfit.filters import load_filter_curves
+   from jaxsedfit.data.filters import load_filter_curves
 
    curves = load_filter_curves([
        "galex.FUV",
@@ -31,7 +31,7 @@ use exactly the same name in :class:`jaxsedfit.PhotometryData`:
 
    import numpy as np
    from jaxsedfit import FilterCurve, FilterSet, PhotometryData
-   from jaxsedfit.filters import load_filter_curves
+   from jaxsedfit.data.filters import load_filter_curves
 
    wave_angstrom = np.array([4000.0, 4500.0, 5000.0, 5500.0, 6000.0])
    response = np.array([0.0, 0.35, 1.0, 0.40, 0.0])
@@ -96,7 +96,7 @@ convert it to the package's energy-response convention first:
 The custom curve name must match its entry in ``photometry.filter_names``.
 Custom curves are fit-local; adding one this way does not modify the packaged
 registry or make the name globally available to
-:func:`jaxsedfit.filters.load_filter_curve`.
+:func:`jaxsedfit.data.filters.load_filter_curve`.
 
 Packaged filter registry
 ------------------------

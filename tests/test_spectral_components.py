@@ -4,16 +4,16 @@ import jax.numpy as jnp
 import numpyro.distributions as dist
 from numpyro.handlers import seed, substitute, trace
 
-from jaxsedfit.spectroscopy import (
+from jaxsedfit.spectral.api import (
     SpectralComponentConfig,
     evaluate_joint_spectral_components,
     render_joint_feature_state,
     make_custom_component,
     make_custom_line_component,
 )
-from jaxsedfit.spectral_components import _apply_bal_absorption
-from jaxsedfit.spectral_defaults import build_default_bal_components
-from jaxsedfit.spectroscopy import (
+from jaxsedfit.spectral.components import _apply_bal_absorption
+from jaxsedfit.spectral.defaults import build_default_bal_components
+from jaxsedfit.spectral.api import (
     NORMAL_LOGNORMAL_STANDARDIZATION,
     build_spectral_prior_config as build_default_prior_config,
 )
@@ -608,9 +608,9 @@ def test_feii_template_arrays_can_be_traced_under_jit():
 def test_standardized_line_amplitudes_match_per_complex_transform():
     # The standardized amplitudes are transformed in one vectorized call; each complex
     # must get exactly what its own truncated-normal transform would give.
-    from jaxsedfit.spectral_components import _component_prior_config, build_joint_tied_line_meta
-    from jaxsedfit.spectral_model import AMPLITUDE_FLOOR, _sample_line_amplitudes
-    from jaxsedfit.spectroscopy import SpectralComponentConfig
+    from jaxsedfit.spectral.components import _component_prior_config, build_joint_tied_line_meta
+    from jaxsedfit.spectral.model import AMPLITUDE_FLOOR, _sample_line_amplitudes
+    from jaxsedfit.spectral.api import SpectralComponentConfig
 
     cfg = SpectralComponentConfig()
     meta = build_joint_tied_line_meta(cfg)
@@ -694,7 +694,7 @@ def test_zero_scale_placeholder_prior_is_replaced_by_flux_scaled_default():
     import numpy as np
     import numpyro.distributions as dist
 
-    from jaxsedfit.spectral_custom_components import (
+    from jaxsedfit.spectral.custom_components import (
         custom_component_param_site,
         inject_default_custom_component_priors,
         make_custom_component,

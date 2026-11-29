@@ -2,8 +2,8 @@ import numpy as np
 import numpyro.distributions as dist
 import pytest
 
-from jaxsedfit.spectral_reparameterization import TruncatedLogNormal
-from jaxsedfit.spectral_config import (
+from jaxsedfit.spectral.reparameterization import TruncatedLogNormal
+from jaxsedfit.spectral.config import (
     AGNConfig,
     BALConfig,
     ContinuumConfig,
@@ -19,7 +19,7 @@ from jaxsedfit.spectral_config import (
     PriorConfig,
     SpectroscopyData,
 )
-from jaxsedfit.spectral_defaults import (
+from jaxsedfit.spectral.defaults import (
     DEFAULT_ELG_NARROW_LINE_PRIOR_ROWS,
     DEFAULT_HIGH_IONIZATION_LINE_PRIOR_ROWS,
     DEFAULT_LINE_PRIOR_ROWS,

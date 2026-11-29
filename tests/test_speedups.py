@@ -7,15 +7,15 @@ import numpyro.distributions as dist
 import pytest
 
 from jaxsedfit.config import AGNConfig, EmissionLineTemplate, FeIITemplate, FilterCurve, FilterSet, GalaxyConfig
-from jaxsedfit.model import (
-    _contract_host_basis,
-    _fixed_metallicity_host_basis,
-    _igm_transmission,
+from jaxsedfit.model.stellar import _contract_host_basis
+from jaxsedfit.model.metallicity import _fixed_metallicity_host_basis
+from jaxsedfit.context.igm import _build_fixed_igm_jax as _igm_transmission
+from jaxsedfit.model.photometry import (
     _igm_transmission_at_redshift,
     _packed_filter_transmission,
     _project_local_grid_filters,
 )
-from jaxsedfit.preload import build_model_context
+from jaxsedfit.context.build import build_model_context
 from jaxsedfit.simulation import simulate, simulation_config
 
 jax.config.update("jax_enable_x64", True)
@@ -30,8 +30,8 @@ def fake_ssp(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.random.default_rng(0).uniform(0.5, 2.0, (4, 7, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
 
 
 def _config(redshift_range=None, **likelihood):
@@ -68,7 +68,11 @@ def test_collapsed_metallicity_basis_matches_full_contraction(fake_ssp):
     assert fixed.shape == basis.shape[1:]
     rng = np.random.default_rng(2)
     age_weights = jnp.asarray(rng.uniform(0.0, 1.0, basis.shape[1]))
-    from jaxsedfit.model import _host_metallicity_parameters, _lgmet_weights, _resolve_tied_metallicity
+    from jaxsedfit.model.metallicity import (
+        _host_metallicity_parameters,
+        _lgmet_weights,
+        _resolve_tied_metallicity,
+    )
 
     _, shared = _resolve_tied_metallicity(ctx, {})
     lgmet, scatter = _host_metallicity_parameters(ctx, {}, shared)
@@ -128,7 +132,7 @@ def test_uniform_filter_grid_matches_native_interpolation(fake_ssp):
 def test_uniform_grid_follows_non_uniformly_sampled_curves():
     from types import SimpleNamespace
 
-    from jaxsedfit.preload import _uniform_filter_grids
+    from jaxsedfit.context.bandpasses import _uniform_filter_grids
 
     wave = np.cumsum(np.random.default_rng(6).uniform(2.0, 20.0, 400)) + 4000.0
     trans = np.exp(-0.5 * ((wave - wave.mean()) / 600.0) ** 2)

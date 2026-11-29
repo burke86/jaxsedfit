@@ -17,7 +17,7 @@
 - an aperture-aware likelihood for photometry and spectra measured in different apertures
 - `pcigale`-style SED plots
 
-The [`jaxqsofit`](https://github.com/burke86/jaxqsofit) package provides a spectrum-focused interface to the same spectral model; `jaxsedfit` does not depend on it. Reusable spectral integrations should import the public `jaxsedfit.spectroscopy` API rather than the private `spectral_*` modules.
+The [`jaxqsofit`](https://github.com/burke86/jaxqsofit) package provides a spectrum-focused interface to the same spectral model; `jaxsedfit` does not depend on it. Reusable spectral integrations should import the public `jaxsedfit.spectral.api` rather than the other `jaxsedfit.spectral` submodules.
 
 ## Install
 

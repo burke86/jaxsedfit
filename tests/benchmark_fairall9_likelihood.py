@@ -12,8 +12,8 @@ import numpyro.distributions as dist
 from numpyro.infer.util import log_density
 
 from jaxsedfit.config import AGNConfig, FilterSet, FitConfig, GalaxyConfig, InferenceConfig, LikelihoodConfig, Observation, PhotometryData, PriorConfig
-from jaxsedfit.core import JAXSEDFit
-from jaxsedfit.model import grahsp_photometric_model
+from jaxsedfit.fitting.core import JAXSEDFit
+from jaxsedfit.model.sed import grahsp_photometric_model
 
 
 def _repo_root() -> Path:

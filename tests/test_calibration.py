@@ -2,7 +2,7 @@
 
 import pytest
 
-from jaxsedfit.calibration import mass_sbc_regression_checks, summarize_mass_sbc
+from jaxsedfit.fitting.calibration import mass_sbc_regression_checks, summarize_mass_sbc
 
 
 def _record(truth, median, rank, *, covered=True, divergences=0):
