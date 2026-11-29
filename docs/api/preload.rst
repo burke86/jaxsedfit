@@ -1,8 +1,7 @@
 Model Context
 =============
 
-:mod:`jaxsedfit.context` (formerly ``jaxsedfit.preload``, which remains an alias)
-builds everything the model needs once per object: SSP and template libraries
+:mod:`jaxsedfit.context` builds everything the model needs once per object: SSP and template libraries
 (``ssp``, ``templates``, ``nebular``), filter projections (``bandpasses``, ``igm``),
 spectral coverage (``spectral_data``) and the :class:`ModelContext` itself (``build``).
 

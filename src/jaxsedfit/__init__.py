@@ -31,12 +31,6 @@ import jax as _jax
 # versions), which is now an optional dependency.
 _jax.config.update("jax_enable_x64", True)
 
-# Old flat-layout module paths (jaxsedfit.spectral_model, jaxsedfit.core, ...) keep
-# importing as the moved modules; see jaxsedfit._aliases.
-from ._aliases import install as _install_aliases  # noqa: E402
-
-_install_aliases()
-
 from .config import (  # noqa: E402
     AGNConfig,
     EmissionLineTemplate,

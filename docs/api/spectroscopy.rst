@@ -6,7 +6,6 @@ Spectroscopy Engine
 The functions on this page are the supported integration boundary for detailed
 quasar spectral modeling. External fitters should use these names instead of
 importing implementation helpers from the other :mod:`jaxsedfit.spectral` submodules.
-``jaxsedfit.spectroscopy`` is an alias of :mod:`jaxsedfit.spectral.api`.
 
 .. autoclass:: SpectralComponentConfig
    :members:

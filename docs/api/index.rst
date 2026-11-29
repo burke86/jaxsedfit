@@ -30,9 +30,6 @@ Package Layout
 - ``jaxsedfit.validation``: the Chimera benchmark (``chimera``).
 - ``jaxsedfit.cli``: the ``jaxsedfit`` command.
 
-The former flat module paths (``jaxsedfit.core``, ``jaxsedfit.preload``,
-``jaxsedfit.spectral_model``, ...) still import, as the moved modules themselves.
-
 API Sections
 ------------
 

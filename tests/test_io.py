@@ -68,14 +68,6 @@ def test_serialize_config_uses_custom_component_state_when_nested():
     assert "evaluate" not in component
 
 
-def test_custom_component_refs_saved_before_the_package_split_still_load():
-    from jaxsedfit.spectral.custom_components import _callable_from_ref
-    from jaxsedfit.spectral.model import gaussian_bal_optical_depth_component
-
-    old_ref = "jaxsedfit.spectral_model:gaussian_bal_optical_depth_component"
-    assert _callable_from_ref(old_ref) is gaussian_bal_optical_depth_component
-
-
 def test_bal_custom_components_roundtrip_in_posterior_bundle(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "jaxsedfit.fitting.core.build_model_context",

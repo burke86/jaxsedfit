@@ -1854,7 +1854,7 @@ def test_fixed_narrow_width_component_reports_tied_width():
 
 
 def test_spectral_engine_does_not_fix_narrow_width_without_explicit_override(monkeypatch):
-    from jaxsedfit import spectroscopy
+    from jaxsedfit.spectral import api as spectroscopy
     captured = {}
 
     def fake_evaluate_joint_spectral_components(wave_obs, redshift, continuum_mjy, *, config, **kwargs):
@@ -1901,7 +1901,7 @@ def test_spectral_engine_does_not_fix_narrow_width_without_explicit_override(mon
 
 
 def test_spectral_engine_can_disable_only_bal_custom_components(monkeypatch):
-    from jaxsedfit import spectroscopy
+    from jaxsedfit.spectral import api as spectroscopy
     captured = {}
 
     def fake_evaluate_joint_spectral_components(wave_obs, redshift, continuum_mjy, *, config, **kwargs):
@@ -2000,7 +2000,7 @@ def test_fit_config_mapping_rejects_flat_prior_config():
 
 
 def test_joint_spectral_model_builds_flux_scaled_smart_priors(monkeypatch):
-    from jaxsedfit import spectral_config
+    from jaxsedfit.spectral import config as spectral_config
 
     class _SSPData:
         ssp_lgmet = np.array([-1.0, 0.0])

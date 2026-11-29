@@ -845,7 +845,7 @@ def test_fit_map_plot_init_plots_both_staged_map_solutions(monkeypatch):
 
 
 def test_stage1_map_model_disables_bal_only(monkeypatch):
-    import jaxsedfit.core as core_module
+    import jaxsedfit.fitting.core as core_module
 
     fitter = JAXSEDFit.__new__(JAXSEDFit)
     fitter.context = object()

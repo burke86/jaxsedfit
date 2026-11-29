@@ -38,12 +38,9 @@ from numpyro.infer.util import log_density
 
 from jaxsedfit.config import AGNConfig, FilterSet, FitConfig, GalaxyConfig, InferenceConfig, LikelihoodConfig, Observation, PhotometryData, PriorConfig
 
-# The PR benchmark workflow runs this script from the PR against both the PR and the
-# base source trees. Keep the flat-layout import paths, which resolve in both (on the
-# subpackage layout through jaxsedfit._aliases and the jaxsedfit.model facade).
-from jaxsedfit.core import JAXSEDFit
-from jaxsedfit.filters import load_filter_curves
-from jaxsedfit.model import grahsp_photometric_model
+from jaxsedfit.data.filters import load_filter_curves
+from jaxsedfit.fitting.core import JAXSEDFit
+from jaxsedfit.model.sed import grahsp_photometric_model
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMMENT_MARKER = "jaxsedfit PR benchmark"
