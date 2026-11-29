@@ -545,6 +545,8 @@ class AGNConfig:
                     validate_feii_basis(template.wave, template.basis, template.mean_weights)
                 elif template.lumin is None or len(template.lumin) != len(template.wave):
                     raise ValueError("agn.feii_template.lumin must match feii_template.wave.")
+                elif template.mean_weights is not None:
+                    raise ValueError("agn.feii_template.mean_weights needs agn.feii_template.basis.")
             if label == "feii_template" and template.wave is None and (
                 template.basis is not None or template.mean_weights is not None
             ):

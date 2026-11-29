@@ -168,6 +168,7 @@ def test_inline_basis_is_normalized_and_validated():
         dict(basis=basis, mean_weights=[1.0, 1.0]),
         dict(basis=basis, mean_weights=[1.0, 0.0, 1.0]),
         dict(basis=basis, lumin=basis[0]),
+        dict(lumin=basis[0], mean_weights=[1.0]),
     ]
     for kwargs in bad:
         with pytest.raises(ValueError):
