@@ -588,7 +588,9 @@ def test_native_balmer_amplitude_scales_with_grahsp_agn_5100_normalization(monke
     high = _site(_deterministic_trace(context, high_data), "balmer_rest_sed")
 
     assert np.any(low > 0.0)
-    np.testing.assert_allclose(high, 10.0 * low, rtol=2.0e-10, atol=1.0e-30)
+    # The shared Balmer model is rendered by FFT, which is linear to round-off
+    # relative to its peak, so the far tails get an absolute tolerance.
+    np.testing.assert_allclose(high, 10.0 * low, rtol=2.0e-10, atol=1.0e-12 * float(np.max(np.abs(high))))
 
 
 def test_torus_component_gets_host_but_not_additional_agn_extinction(monkeypatch):

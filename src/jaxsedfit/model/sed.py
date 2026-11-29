@@ -13,6 +13,7 @@ from ..spectral.reparameterization import TruncatedLogNormal
 from ..spectral.results import SpectralSites
 from .agn import (
     _balmer_continuum_jax,
+    _native_balmer_series,
     _default_log_agn_amp_prior,
     _feii_component,
     _powerlaw_jax,
@@ -632,6 +633,15 @@ def evaluate_photometric_state(
                 l_agn_lambda_5100 * balmer_norm,
                 15000.0,
                 balmer_tau,
+                balmer_vel,
+            )
+            + _native_balmer_series(
+                rest_wave,
+                context.templates.line_wave,
+                context.templates.line_blagn,
+                l_broadlines * line_blagn,
+                broad_line_width,
+                l_agn_lambda_5100 * balmer_norm,
                 balmer_vel,
             )
             if balmer_enabled

@@ -37,6 +37,14 @@ from .contract import SpectralSites, normalize_line_definitions
 from .reparameterization import TruncatedLogNormal
 from .config import ErrorScaledHalfNormalPrior
 from .velocity import shift_and_broaden_lnlam as _fourier_shift_and_broaden_lnlam
+from .balmer import (
+    BALMER_SERIES_SCALE_PRIOR_SIGMA,
+    balmer_continuum,
+    balmer_series_plan,
+    continuum_tied_series_anchor,
+    hbeta_profile_from_components,
+    render_balmer_series,
+)
 
 C_KMS = 299792.458
 LINE_COVERAGE_NSIGMA = 3.0
@@ -1646,6 +1654,10 @@ def _fe_template_component(
 def _balmer_static_terms_jax(wave, balmer_te=15000.0):
     """Return wavelength-only Balmer continuum terms for a fixed electron temperature.
 
+    Kept for callers (jaxqsofit) that precompute these terms and pass them to
+    the model. The Balmer continuum itself is the shared
+    :func:`jaxsedfit.balmer.balmer_continuum`, which ignores them.
+
     Parameters
     ----------
     wave : jax.Array
@@ -1687,72 +1699,88 @@ def _balmer_continuum_jax(
     balmer_static_terms=None,
     convolution_method="fft",
 ):
-    """Compute Balmer continuum template with edge-normalized blackbody shape.
+    """Evaluate the AGN Balmer continuum with the shared model (:func:`jaxsedfit.balmer.balmer_continuum`).
 
     Parameters
     ----------
     wave : jax.Array
         Rest-frame wavelengths in Angstrom.
     balmer_norm : float or jax.Array
-        Amplitude at the 3646 Angstrom Balmer edge in model flux units.
+        Flux density at the Balmer edge (3647.05 Angstrom, vacuum) before
+        broadening, in model flux units.
     balmer_te : float or jax.Array
-        Electron temperature in K (ignored when ``balmer_static_terms`` is given).
+        Electron temperature in K.
     balmer_tau : float or jax.Array
-        Optical depth at the Balmer edge; tau scales as (wave / 3646)**3.
+        Optical depth at the Balmer edge; tau scales as (wave / edge)**3.
     balmer_vel : float or jax.Array
         Gaussian velocity sigma in km/s used to broaden the edge. This is a
         sigma, not a FWHM. A 3000 km/s FWHM corresponds to about 1274 km/s.
-    balmer_static_terms : tuple of jax.Array or None
-        Precomputed ``(bb, tau_shape, below_edge)`` on ``wave`` from :func:`_balmer_static_terms_jax`.
-    convolution_method : str
-        ``'fft'`` or ``'direct'``.
+    balmer_static_terms, convolution_method
+        Accepted for backward compatibility and ignored: the shared model always
+        convolves the edge exactly on its own ln(wavelength) grid.
     """
-    method = str(convolution_method).lower()
-    # FFT evaluations always use the local edge grid, so cached static terms
-    # (precomputed on the caller's grid) give the same result as uncached calls;
-    # they are only used by the direct convolution path.
-    use_local_grid = method == "fft"
-    if use_local_grid:
-        # Resolve the physical 3646-A edge independently of the target SED
-        # sampling. The fixed bounds cover the UV continuum and even very broad
-        # redward edge leakage without convolving over the full IR SED grid.
-        n_local = max(int(wave.shape[0]), 2048)
-        local_min = jnp.maximum(jnp.minimum(wave[0], 2500.0), 100.0)
-        local_max = jnp.maximum(jnp.minimum(wave[-1], 8000.0), 4500.0)
-        convolution_wave = jnp.geomspace(local_min, local_max, n_local)
-        bb, tau_shape, below_edge = _balmer_static_terms_jax(
-            convolution_wave,
-            balmer_te=balmer_te,
-        )
-    elif balmer_static_terms is None:
-        convolution_wave = wave
-        bb, tau_shape, below_edge = _balmer_static_terms_jax(
-            convolution_wave,
-            balmer_te=balmer_te,
-        )
+    del balmer_static_terms, convolution_method
+    return balmer_continuum(wave, balmer_norm, balmer_tau, balmer_vel, te=balmer_te)
+
+
+def _standalone_balmer_series(
+    wave,
+    plan,
+    line_amps,
+    line_mus,
+    line_ln_lambda0,
+    line_sigs,
+    balmer_norm,
+    balmer_vel,
+    scale,
+    sigma_inst_ln,
+    tied_attenuation=1.0,
+):
+    """Render the high-order Balmer series of the standalone (f_lambda) model.
+
+    ``plan`` comes from :func:`_standalone_balmer_series_plan`. With broad
+    H-beta in the fit the series follows its profile and flux; without it the
+    series is tied to the Balmer continuum at the edge with the continuum
+    velocity. ``scale`` multiplies either anchor. The continuum-tied series
+    gets ``tied_attenuation`` (the continuum reddening); the H-beta-tied one
+    does not, like the emission lines.
+    """
+    if plan["hbeta"] is not None:
+        amp, dmu, sig = hbeta_profile_from_components(line_amps, line_mus, line_ln_lambda0, line_sigs, plan["hbeta"])
+        hbeta_present = jnp.sum(jnp.abs(amp)) > 0.0
     else:
-        convolution_wave = wave
-        bb, tau_shape, below_edge = balmer_static_terms
-        bb = jnp.asarray(bb, dtype=jnp.float64)
-        tau_shape = jnp.asarray(tau_shape, dtype=jnp.float64)
-        below_edge = jnp.asarray(below_edge, dtype=bool)
+        hbeta_present = None
+    cont_amp, cont_dmu, cont_sig = continuum_tied_series_anchor(balmer_norm, balmer_vel)
+    tied = tied_attenuation * render_balmer_series(
+        wave, cont_amp, cont_dmu, cont_sig, scale, flux_density="flambda", extra_sigma_ln=sigma_inst_ln, n_min=plan["n_min"]
+    )
+    if hbeta_present is None:
+        return tied
+    from_hbeta = render_balmer_series(
+        wave, amp, dmu, sig, scale, flux_density="flambda", extra_sigma_ln=sigma_inst_ln, n_min=plan["n_min"]
+    )
+    return jnp.where(hbeta_present, from_hbeta, tied)
 
-    tau = balmer_tau * tau_shape
-    bc = balmer_norm * (1.0 - jnp.exp(-tau)) * bb
-    bc = jnp.where(below_edge, bc, 0.0)
 
-    lnwave = jnp.log(convolution_wave)
-    sigma_ln = balmer_vel / C_KMS
-    bc_conv = _convolve_velocity_space(lnwave, bc, sigma_ln, method=convolution_method)
-    if use_local_grid:
-        return jnp.interp(
-            wave,
-            convolution_wave,
-            bc_conv,
-            left=0.0,
-            right=0.0,
-        )
-    return bc_conv
+def _standalone_balmer_series_plan(tied_line_meta, prior_config):
+    """Static series plan of the standalone model: H-beta components and first level."""
+    if tied_line_meta is not None and int(tied_line_meta.get("n_lines", 0)) > 0:
+        component_waves = _line_meta_numpy(tied_line_meta, "line_lambda", dtype=float)
+        component_broad = _line_meta_broad_mask(tied_line_meta)
+    else:
+        component_waves = np.zeros(0)
+        component_broad = np.zeros(0)
+    table = None
+    line_cfg = prior_config.get("line", None) if isinstance(prior_config, Mapping) else None
+    if isinstance(line_cfg, Mapping):
+        table = line_cfg.get("table", None)
+    if table:
+        rows = list(normalize_line_definitions(table))
+        table_waves = np.asarray([float(row["lambda"]) for row in rows], dtype=float)
+        table_broad = _broad_line_mask([row.get("linename", "") for row in rows])
+    else:
+        table_waves, table_broad = component_waves, component_broad
+    return balmer_series_plan(component_waves, component_broad, table_waves, table_broad)
 
 
 def _prior_distribution(prior_config, key, default_distribution):
@@ -3011,6 +3039,55 @@ def reconstruct_posterior_components(
                 line_component_draws *= poly_draws_np[:, None, :]
                 line_draws = np.sum(line_component_draws, axis=1)
 
+    # High-order Balmer series, rebuilt with the same rule as the model.
+    if 'Balmer_series_scale' in samples and 'Balmer_norm' in samples:
+        series_plan = _standalone_balmer_series_plan(tied_line_meta, prior_config)
+        intrinsic_keys = (
+            SpectralSites.STANDALONE_LINE_AMPLITUDE,
+            SpectralSites.STANDALONE_LINE_CENTER_LN,
+            SpectralSites.STANDALONE_LINE_SIGMA_LN,
+        )
+        has_lines = bool(
+            tied_line_meta
+            and pred_out is not None
+            and all(key in pred_out for key in intrinsic_keys)
+        )
+        if not has_lines:
+            series_plan = {**series_plan, "hbeta": None}
+        n_comp = int(np.asarray(pred_out[intrinsic_keys[0]]).shape[-1]) if has_lines else 1
+        line_arrays = [
+            jnp.asarray(np.asarray(pred_out[key], dtype=float)[sl], dtype=jnp.float64)
+            if has_lines
+            else jnp.zeros((n_use, n_comp), dtype=jnp.float64)
+            for key in intrinsic_keys
+        ]
+        ln_lambda0 = (
+            jnp.asarray(tied_line_meta["ln_lambda0"], dtype=jnp.float64) if has_lines else jnp.zeros(n_comp)
+        )
+        scale_draws = jnp.asarray(np.asarray(samples['Balmer_series_scale'], dtype=float)[sl], dtype=jnp.float64)
+        sigma_inst_ln_value = jnp.asarray(sigma_inst_kms, dtype=jnp.float64) / C_KMS
+
+        def _one_series(amps_i, mus_i, sigs_i, norm_i, vel_i, scale_i, atten_i, poly_i):
+            return poly_i * _standalone_balmer_series(
+                wave_j, series_plan, amps_i, mus_i, ln_lambda0, sigs_i, norm_i, vel_i, scale_i,
+                sigma_inst_ln_value, tied_attenuation=atten_i,
+            )
+
+        series_draws = np.asarray(
+            jax.vmap(_one_series)(
+                *line_arrays,
+                jnp.asarray(balmer_norm, dtype=jnp.float64),
+                jnp.asarray(balmer_vel, dtype=jnp.float64),
+                scale_draws,
+                jnp.asarray(reddening_atten_draws_np, dtype=jnp.float64),
+                jnp.asarray(poly_draws_np, dtype=jnp.float64),
+            ),
+            dtype=float,
+        )
+        component_draws['Balmer_series'] = series_draws
+        component_draws['Balmer_cont'] = component_draws['Balmer_cont'] + series_draws
+        component_draws['continuum'] = component_draws['continuum'] + series_draws
+
     for comp in custom_line_components:
         comp_draws = np.zeros((n_use, wave_out.size), dtype=float)
         for i in range(n_use):
@@ -3589,6 +3666,11 @@ class _LineComponentState:
     profiles: Any
     broad_mask: Any
     components_are_split: bool
+    # Intrinsic per-component amplitudes, ln-centers and ln-sigmas of the tied
+    # lines (None without tied lines); they anchor the high-order Balmer series.
+    amps: Any = None
+    mus: Any = None
+    sigs: Any = None
 
 
 def _build_host_component(
@@ -3891,6 +3973,9 @@ def _build_line_component(
         profiles=profiles,
         broad_mask=broad_mask,
         components_are_split=components_are_split,
+        amps=amps,
+        mus=mus,
+        sigs=sigs,
     )
 
 
@@ -4476,6 +4561,35 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
     line_component_broad_mask = line_state.broad_mask
     line_components_are_split = line_state.components_are_split
 
+    # High-order Balmer series (broad-line region), part of the Balmer component.
+    balmer_series_model = jnp.zeros_like(wave)
+    if fit_bc:
+        series_plan = _standalone_balmer_series_plan(tied_line_meta, prior_config)
+        if line_state.amps is None:
+            series_plan = {**series_plan, "hbeta": None}
+        balmer_series_scale = _sample_positive_distribution(
+            prior_config,
+            value_key='Balmer_series_scale',
+            log_key='log_Balmer_series_scale',
+            default_value_distribution=dist.LogNormal(0.0, BALMER_SERIES_SCALE_PRIOR_SIGMA),
+            default_log_distribution=dist.Normal(0.0, BALMER_SERIES_SCALE_PRIOR_SIGMA),
+        )
+        balmer_series_model = _standalone_balmer_series(
+            wave,
+            series_plan,
+            line_state.amps,
+            line_state.mus,
+            None if line_state.amps is None else tied_line_meta["ln_lambda0"],
+            line_state.sigs,
+            balmer_norm,
+            balmer_vel,
+            balmer_series_scale,
+            sigma_inst_ln,
+            tied_attenuation=reddening_atten,
+        )
+        bc_model = bc_model + balmer_series_model
+        agn_model = agn_model + balmer_series_model
+
     gal_model_total = gal_model_intrinsic_total
     gal_model = gal_model_intrinsic
     line_model_broad = line_model_broad_intrinsic
@@ -4489,6 +4603,7 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
         fe_uv_model = fe_uv_model * poly_model
         fe_op_model = fe_op_model * poly_model
         bc_model = bc_model * poly_model
+        balmer_series_model = balmer_series_model * poly_model
         custom_models = {name: model * poly_model for name, model in custom_models.items()}
         custom_total_model = custom_total_model * poly_model
         gal_model_total = gal_model_total * poly_model
@@ -4639,6 +4754,8 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
         numpyro.deterministic('f_fe_mgii_model', fe_uv_model)
         numpyro.deterministic('f_fe_balmer_model', fe_op_model)
         numpyro.deterministic('f_bc_model', bc_model)
+        if fit_bc:
+            numpyro.deterministic('f_balmer_series_model', balmer_series_model)
         numpyro.deterministic('f_poly_model', poly_model)
         for comp in custom_components:
             numpyro.deterministic(comp.deterministic_site_name, custom_models[comp.output_name])

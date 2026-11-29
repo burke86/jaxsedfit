@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..spectral.balmer import CASE_B_HGAMMA_TO_HBETA
+
 C_KMS = 299792.458
 C_MS = 2.99792458e8
 ERG_PER_WATT = 1.0e7
@@ -32,6 +34,10 @@ FEII_UV_OPTICAL_SPLIT_A = 3600.0
 DEFAULT_NARROW_LINE_WIDTH_KMS = 500.0
 DEFAULT_NARROW_LINES_STRENGTH = 1.0
 DEFAULT_BALMER_CONTINUUM_STRENGTH = 1.0e-3
+# Case-B scale of the native high-order Balmer series for a table without
+# broad H-gamma; the default table has H-gamma/H-beta = 0.25 (see
+# _native_balmer_series).
+NATIVE_BALMER_SERIES_SCALE = 0.25 / CASE_B_HGAMMA_TO_HBETA
 _SSP_BIN_QUAD_NODES, _SSP_BIN_QUAD_WEIGHTS = np.polynomial.legendre.leggauss(16)
 BURST_RISE_GYR = 0.002
 GRAHSP_BIATTENUATION_BREAK_A = 11000.0

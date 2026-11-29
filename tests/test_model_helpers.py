@@ -1031,24 +1031,19 @@ def test_balmer_continuum_has_3646_angstrom_edge_and_blueward_emission():
 
 
 def test_balmer_continuum_planck_factor_uses_grahsp_angstrom_kelvin_constant():
+    from jaxsedfit.spectral.balmer import BALMER_EDGE_A, balmer_continuum_unbroadened
+
     wave = np.linspace(1000.0, 3646.0, 2647)
-    balmer = np.asarray(
-        _balmer_continuum_jax(
-            wave,
-            balmer_norm=1.0,
-            balmer_te=15000.0,
-            balmer_tau=1.0,
-            balmer_vel=3000.0,
-        )
-    )
+    # The unbroadened shape; broadening is checked against GRAHSP elsewhere.
+    balmer = np.asarray(balmer_continuum_unbroadened(wave, 1.0, 1.0, 15000.0))
 
     idx_1500 = np.argmin(np.abs(wave - 1500.0))
     idx_2000 = np.argmin(np.abs(wave - 2000.0))
     h_c_per_k_B_angstrom = 1.439e8
     ratio_wave = np.asarray([wave[idx_1500], wave[idx_2000]])
-    tau = (ratio_wave / 3646.0) ** 3
+    tau = (ratio_wave / BALMER_EDGE_A) ** 3
     bb = (ratio_wave**-5) / np.expm1(h_c_per_k_B_angstrom / (15000.0 * ratio_wave))
-    bb0 = (3646.0**-5) / np.expm1(h_c_per_k_B_angstrom / (15000.0 * 3646.0))
+    bb0 = (BALMER_EDGE_A**-5) / np.expm1(h_c_per_k_B_angstrom / (15000.0 * BALMER_EDGE_A))
     expected = (1.0 - np.exp(-tau)) * bb / bb0 / (1.0 - np.exp(-1.0))
 
     assert balmer[idx_1500] / balmer[idx_2000] == pytest.approx(expected[0] / expected[1], rel=1.0e-6)
@@ -2539,6 +2534,7 @@ def test_plot_spectrum_adapts_joint_predictive(monkeypatch):
         captured["err_effective"] = np.asarray(self.err_effective)
         captured["host"] = np.asarray(self.host)
         captured["line"] = np.asarray(self.f_line_model)
+        captured["bc"] = np.asarray(self.f_bc_model)
         captured["custom_components"] = dict(self.custom_components)
         captured["custom_line_components"] = dict(self.custom_line_components)
         captured["pred_bands"] = self.pred_bands
@@ -2692,6 +2688,28 @@ def test_plot_spectrum_adapts_joint_predictive(monkeypatch):
     }
     assert fitter.plot_spectrum(show_plot=False, plot_residual=False) == "fig"
     np.testing.assert_allclose(captured["host"], host_before)
+
+    # The high-order Balmer series is drawn with the broad and total lines, not the Balmer continuum.
+    line_before = captured["line"]
+    broad_before = captured["custom_line_components"]["broad_lines"]
+    series_mjy = np.asarray([0.0, 0.1, 0.3])
+    fitter.predict = lambda posterior="latest", *, extra_return_sites=(): {
+        **_fake_predict(posterior, extra_return_sites=extra_return_sites),
+        "spectral_balmer_model": np.asarray([[1.0, 0.6, 0.4], [1.0, 0.6, 0.4]]),
+        "spectral_balmer_series_model": np.asarray([series_mjy, series_mjy]),
+    }
+    assert fitter.plot_spectrum(show_plot=False, plot_residual=False) == "fig"
+    rest_wave_obs = np.asarray([4000.0, 5000.0, 6000.0])
+    series_plot = JAXSEDFit._mjy_to_rest_flambda_1e17(rest_wave_obs, 2.0 * series_mjy, 1.0)
+    np.testing.assert_allclose(
+        captured["bc"],
+        JAXSEDFit._mjy_to_rest_flambda_1e17(rest_wave_obs, 2.0 * (np.asarray([1.0, 0.6, 0.4]) - series_mjy), 1.0),
+    )
+    np.testing.assert_allclose(captured["line"], line_before + series_plot)
+    np.testing.assert_allclose(captured["custom_line_components"]["broad_lines"], broad_before + series_plot)
+    bc_lo, bc_hi = captured["pred_bands"]["Balmer_cont"]
+    np.testing.assert_allclose(bc_lo, captured["bc"])
+    np.testing.assert_allclose(bc_hi, captured["bc"])
 
 
 def test_spectral_plot_psf_photometry_rejects_duplicate_band():

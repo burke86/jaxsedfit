@@ -186,3 +186,23 @@ def test_ssp_surviving_mstar_is_read_from_the_hdf5_file(tmp_path, monkeypatch):
     data.ssp_surviving_mstar = np.full((2, 3), 1.2)
     with pytest.raises(ValueError, match=r"\(0, 1\]"):
         preload._ssp_surviving_fraction(data, "kroupa_2001")
+
+
+def test_host_basis_cache_separates_libraries_with_and_without_surviving_table(gold):
+    """The host-basis cache is keyed by content, so a table-less library never reuses a tabulated one."""
+    rest_wave = np.geomspace(912.0, 30000.0, 256)
+    with_table = _ssp(gold, 5)
+    without_table = _ssp(gold, 5, with_table=False)
+    # Share one flux array, so the two libraries also share its memory address.
+    without_table.ssp_flux = with_table.ssp_flux
+    as_data = lambda ssp: preload.SSPData(  # noqa: E731
+        ssp_lgmet=ssp.ssp_lgmet,
+        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
+        ssp_wave=ssp.ssp_wave,
+        ssp_flux=ssp.ssp_flux,
+        ssp_surviving_mstar=ssp.ssp_surviving_mstar,
+    )
+    tabulated = preload._build_host_basis(rest_wave, as_data(with_table)).surviving_frac_by_age
+    calibrated = preload._build_host_basis(rest_wave, as_data(without_table)).surviving_frac_by_age
+    np.testing.assert_allclose(np.ravel(tabulated), np.ravel(with_table.ssp_surviving_mstar))
+    assert not np.allclose(np.asarray(tabulated), np.asarray(calibrated))

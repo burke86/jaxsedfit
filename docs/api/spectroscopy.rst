@@ -39,3 +39,9 @@ importing implementation helpers from the other :mod:`jaxsedfit.spectral` submod
 .. autofunction:: gaussian_fnu_flux_w_m2
 
 .. autofunction:: normal_lognormal_standardization_reparam
+
+Balmer continuum and high-order Balmer series
+---------------------------------------------
+
+.. automodule:: jaxsedfit.balmer
+   :members: balmer_continuum, balmer_continuum_unbroadened, render_balmer_series, continuum_tied_series_anchor, balmer_series_plan, balmer_series_first_level, balmer_wavelength_vacuum

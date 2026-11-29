@@ -286,8 +286,14 @@ def _build_host_basis(rest_wave: np.ndarray, ssp_data: SSPData, ssp_imf: str = "
         IMF of the SSP library; selects the surviving stellar-mass fractions
         when the SSP file has no ``ssp_surviving_mstar`` table.
     """
+    # Key by content, not by the memory address of ssp_flux: a freed array's
+    # address can be reused by a different library (for example the same
+    # templates with or without an ssp_surviving_mstar table).
     cache_key = (
-        str(ssp_data.ssp_flux.__array_interface__["data"][0]),
+        _array_content_key(ssp_data.ssp_flux),
+        _array_content_key(ssp_data.ssp_wave),
+        _array_content_key(ssp_data.ssp_lg_age_gyr),
+        _array_content_key(getattr(ssp_data, "ssp_surviving_mstar", None)),
         _array_content_key(rest_wave),
         str(ssp_imf),
     )

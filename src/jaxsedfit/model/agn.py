@@ -4,11 +4,20 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import numpyro.distributions as dist
 
 from ..context.build import ModelContext
+from ..spectral.balmer import (
+    CASE_B_HGAMMA_TO_HBETA,
+    balmer_continuum,
+    balmer_level,
+    balmer_series_plan,
+    continuum_tied_series_anchor,
+    render_balmer_series,
+)
 from ..spectral.velocity import shift_and_broaden_lnlam as _fourier_shift_and_broaden_lnlam
-from .constants import C_KMS, C_MS, GRAHSP_TORUS_NORM_A
+from .constants import C_KMS, C_MS, GRAHSP_TORUS_NORM_A, NATIVE_BALMER_SERIES_SCALE, _FWHM_TO_SIGMA
 from .utils import _bool_to_jnp, _np_to_jnp
 
 
@@ -148,19 +157,14 @@ def _feii_component(wave, template_flux_on_wave, norm, fwhm_kms, shift_frac):
 
 
 def _balmer_continuum_jax(wave, balmer_norm, balmer_te, balmer_tau, balmer_vel):
-    """Evaluate the GRAHSP ``activatelines`` Balmer continuum template.
-
-    The analytic edge broadening follows GRAHSP commit
-    ``7d35f5232ac9918a785e8dfe75dff693ab246daf`` after converting nm to
-    Angstrom. ``balmer_norm`` is the absolute L-lambda normalization; the
-    caller converts GRAHSP's dimensionless ``ABC`` strength into that unit.
+    """Evaluate the AGN Balmer continuum with the shared model (:func:`jaxsedfit.spectral.balmer.balmer_continuum`).
 
     Parameters
     ----------
     wave : jax.Array
         Rest-frame wavelengths in Angstrom, shape (n_wave,).
     balmer_norm : float or jax.Array
-        L_lambda at the Balmer edge in W/Angstrom.
+        L_lambda at the Balmer edge (before broadening) in W/Angstrom.
     balmer_te : float
         Electron temperature in K.
     balmer_tau : float or jax.Array
@@ -169,27 +173,61 @@ def _balmer_continuum_jax(wave, balmer_norm, balmer_te, balmer_tau, balmer_vel):
         Velocity broadening of the edge in km/s. This is a Gaussian sigma, not
         a FWHM. A 3000 km/s FWHM corresponds to about 1274 km/s.
     """
-    lam_be = 3646.0
-    h_c_per_k_B = 1.439e8
-    bb = (wave**-5) / jnp.expm1(jnp.clip(h_c_per_k_B / (balmer_te * wave), 1e-9, 700.0))
-    bb0 = (lam_be**-5) / jnp.expm1(jnp.clip(h_c_per_k_B / (balmer_te * lam_be), 1e-9, 700.0))
-    wave_ratio = wave / lam_be
-    truncation = -jnp.expm1(-balmer_tau * wave_ratio**3)
-    truncation0 = -jnp.expm1(-balmer_tau)
+    return balmer_continuum(wave, balmer_norm, balmer_tau, balmer_vel, te=balmer_te)
 
-    # GRAHSP analytically convolves a linear approximation to the Balmer edge.
-    alpha = 1.8
-    beta = -0.8
-    sigma = jnp.maximum(balmer_vel / C_KMS, 1.0e-12)
-    z = (wave_ratio - 1.0) / (jnp.sqrt(2.0) * sigma)
-    term_b = 0.5 * (1.0 - jax.lax.erf(z))
-    term_a1 = 0.5 * wave_ratio
-    term_a2 = -0.5 * wave_ratio * jax.lax.erf(z)
-    term_a3 = -sigma / jnp.sqrt(2.0 * jnp.pi) * jnp.exp(-(z**2))
-    convolved = (beta * term_b + alpha * (term_a1 + term_a2 + term_a3)) * truncation0
-    truncation_broadened = jnp.where(wave > 2500.0, convolved, truncation)
-    bc = balmer_norm * bb / jnp.maximum(bb0, 1.0e-30) * truncation_broadened / jnp.maximum(truncation0, 1.0e-30)
-    return jnp.where(wave <= lam_be, bc, 0.0)
+
+def _native_balmer_series(wave, line_wave, line_blagn, line_lumin, width_kms, balmer_norm, balmer_vel):
+    """Render the Balmer series above the native table's last broad Balmer line.
+
+    The native (GRAHSP) line table ends with H-gamma, so the series starts at
+    H-delta and no transition is counted twice. The table stays identical to
+    upstream GRAHSP. The series has the width of the native broad lines and
+    continues the Balmer decrement of the table: the lines use the case-B
+    ratios to the table's broad H-gamma, so the scale factor on case B
+    (relative to H-beta) is the table's H-gamma/H-beta divided by the case-B
+    0.468. The default table has H-gamma/H-beta = 0.25, which gives 0.53.
+    Photometry alone cannot constrain a free factor. A custom table without
+    broad H-beta ties the series to the Balmer continuum at the edge
+    (:func:`jaxsedfit.spectral.balmer.continuum_tied_series_anchor`) with factor 1.
+
+    Parameters
+    ----------
+    wave : jax.Array
+        Rest-frame wavelengths in Angstrom.
+    line_wave, line_blagn : numpy.ndarray
+        Static rest-frame wavelengths (Angstrom) and broad weights of the native table.
+    line_lumin : jax.Array
+        Native broad-line amplitudes (GRAHSP convention, see :func:`_line_gaussians`).
+    width_kms : float or jax.Array
+        Broad-line FWHM in km/s.
+    balmer_norm, balmer_vel : jax.Array
+        Balmer continuum L_lambda at the edge (W/Angstrom) and velocity sigma (km/s).
+    """
+    line_wave_np = np.asarray(line_wave, dtype=float)
+    broad = np.asarray(line_blagn, dtype=float) > 0
+    plan = balmer_series_plan(line_wave_np, broad, line_wave_np, broad)
+    if plan["hbeta"] is None:
+        amp, dmu, sig = continuum_tied_series_anchor(balmer_norm, balmer_vel)
+        return render_balmer_series(wave, amp, dmu, sig, 1.0, flux_density="flambda", n_min=plan["n_min"])
+    hbeta = int(plan["hbeta"][0])
+    hgamma = [i for i, w in enumerate(line_wave_np) if broad[i] and balmer_level(w) == 5]
+    scale = (
+        line_lumin[hgamma[0]] / jnp.maximum(line_lumin[hbeta], 1.0e-300) / CASE_B_HGAMMA_TO_HBETA
+        if hgamma
+        else NATIVE_BALMER_SERIES_SCALE
+    )
+    sigma_ln = jnp.maximum(jnp.asarray(width_kms, dtype=jnp.float64), 1.0) * _FWHM_TO_SIGMA / C_KMS
+    # Peak L_lambda of the H-beta Gaussian in the _line_gaussians convention.
+    anchor_amp = line_lumin[hbeta] * 5100.0 / (jnp.sqrt(jnp.pi) * line_wave_np[hbeta] * sigma_ln)
+    return render_balmer_series(
+        wave,
+        anchor_amp,
+        jnp.zeros(1, dtype=jnp.float64),
+        sigma_ln,
+        scale,
+        flux_density="flambda",
+        n_min=plan["n_min"],
+    )
 
 
 def _estimate_log_agn_amp_prior_loc(context: ModelContext, redshift: float) -> jnp.ndarray:
