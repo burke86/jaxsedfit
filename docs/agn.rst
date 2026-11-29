@@ -45,6 +45,56 @@ In joint fits, the lines covered by the spectrum use the detailed spectral line
 model; the SED-scale corrections still apply to filters outside the spectral
 coverage.
 
+Fe II template
+--------------
+
+Every fit (photometry only, spectrum only, and joint) uses one Fe II template,
+the composite that jaxqsofit and PyQSOFit use: the UV template of Vestergaard &
+Wilkes (2001) below 2200 Å, Salviander et al. (2007) at 2200–3090 Å
+(extrapolated under Mg II) and Tsuzuki et al. (2006) at 3090–3500 Å, and the
+optical template of Boroson & Green (1992) at 3686–7484 Å. Both files give
+rest-frame f\ :sub:`λ` of I Zw 1 in erg s\ :sup:`−1` cm\ :sup:`−2` Å\ :sup:`−1`
+on 103.6 km/s pixels. As in jaxqsofit, negative values are set to zero. The
+files have no Fe II at 3500–3686 Å; unlike jaxqsofit, which leaves that gap
+empty, jaxsedfit fills it with a straight line in f\ :sub:`λ` from the last UV
+pixel to the first optical pixel. The Boroson & Green (1992) wavelengths are in
+air and the UV piece is in vacuum, as are the line table and SDSS spectra;
+jaxsedfit converts the optical piece to vacuum (Morton 2000), a shift of about
++84 km/s that jaxqsofit does not apply. jaxqsofit also scales each piece to its own
+99th percentile; here the two pieces keep the files' relative flux scale. The SED-scale Fe II and the spectral Fe II of joint fits use the same
+template.
+In joint fits, photometric bands outside the spectrum get the same fitted
+spectral Fe II as the spectrum (with its optical-to-UV ratio, width and shift),
+as the extrapolated emission lines do.
+
+Both pieces share one amplitude, one width and one velocity shift. The optical
+piece (redward of 3600 Å rest, inside the gap between the pieces) is
+multiplied by ``exp(log_feii_op_over_uv)`` (``spectral_feii_log_op_over_uv``
+for the spectral Fe II); at zero the UV-to-optical ratio is the files' one.
+One common factor scales both pieces so the mean template value over the
+optical Fe II band, 4434–4684 Å rest, is 0.274125, the value of the earlier
+default template. An Fe II amplitude therefore sets the same optical Fe II
+strength as before, and the amplitude priors are unchanged.
+
+At ``log_feii_op_over_uv = 0``:
+
+- the mean f\ :sub:`λ` over 2200–3090 Å is 2.21 times the mean over
+  4434–4684 Å (the earlier default template: 11.2);
+- the integrated Fe II flux in the bands of Tsuzuki et al. (2006),
+  U1 (2200–2660 Å) over O1 (4400–4700 Å), is 4.0. Tsuzuki et al. measure 1.6
+  for I Zw 1 after correcting for Galactic extinction only, and 3.0 after also
+  correcting for an intrinsic SMC-like E(B−V) = 0.09 (their Table 8). The prior
+  on ``log_feii_op_over_uv``, a standard normal, spans both;
+- an optical Fe II equivalent width of 30 Å over 4434–4684 Å comes with a UV
+  Fe II equivalent width of about 104 Å over 2200–3090 Å, for a continuum
+  f\ :sub:`λ` ∝ λ\ :sup:`−1.5` (about 500 Å with the earlier default template).
+
+``agn.feii_template`` can instead carry inline ``wave``/``lumin`` arrays (with
+``wavelength_unit``); ``name`` is then only a label. The earlier built-in
+template, ``BruhweilerVerner08`` (Bruhweiler & Verner 2008, from GRAHSP), was
+removed: naming it raises an error, and results saved with it need an earlier
+jaxsedfit release.
+
 Accretion disk and torus
 ------------------------
 

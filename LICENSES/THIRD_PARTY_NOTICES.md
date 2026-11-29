@@ -49,7 +49,29 @@ The following bundled resource categories in `src/jaxsedfit/resources/` originat
 
 - `resources/filters/filter_registry.txt`
 - `resources/filters/*`
-- `resources/templates/Fe_d11-m20-20.5.txt`
 - `resources/templates/emission_line_table.formatted`
 
 See the README files in those resource directories for per-directory provenance notes.
+
+## Fe II template (PyQSOFit / jaxqsofit)
+
+`resources/templates/fe_uv.txt` and `resources/templates/fe_optical.txt` are the
+Fe II templates distributed with PyQSOFit and jaxqsofit, copied unchanged:
+Vestergaard & Wilkes (2001), Salviander et al. (2007) and Tsuzuki et al. (2006)
+in the UV and Boroson & Green (1992) in the optical.
+
+- Upstream projects: `PyQSOFit` (Guo, Shen & Wang 2018; Shen et al. 2019),
+  files `src/pyqsofit/fe_uv.txt` and `src/pyqsofit/fe_optical.txt`, commit
+  `084df5a`; `jaxqsofit`, files `src/jaxqsofit/data/fe_uv.txt` and
+  `src/jaxqsofit/data/fe_optical.txt`, commit `1e75ce5` (byte-identical to the
+  PyQSOFit files).
+- Upstream license: `GPL-3.0` (PyQSOFit). jaxqsofit ships no license file.
+- Local copy of license text: [GPL-3.0.txt](GPL-3.0.txt)
+- SHA-256 of the vendored files: see `resources/templates/README.md`.
+- Compatibility: the CeCILL v2 code above allows combination with GPL code
+  (CeCILL v2, Article 5.3.4: the combined code can be distributed under the
+  same version of the GNU GPL).
+- jaxsedfit reads the two files at run time and changes neither: it clips
+  negative values, keeps their relative flux scale, bridges the 3500-3686 A gap
+  linearly and applies one common normalization (`_load_vendored_feii_template`
+  in `preload.py`).

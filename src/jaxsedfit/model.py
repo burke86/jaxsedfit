@@ -3957,19 +3957,6 @@ def _evaluate_spectral_components(
     return result
 
 
-def _simple_feii_fnu_shape(wave_obs, redshift, template_wave_rest, template_flux, pivot_rest=4575.0):
-    """Return the unbroadened SED Fe II template as a fixed-pivot f-nu shape."""
-    wave_rest = jnp.asarray(wave_obs, dtype=jnp.float64) / jnp.maximum(1.0 + redshift, 1.0e-8)
-    flambda_shape = jnp.interp(
-        wave_rest,
-        jnp.asarray(template_wave_rest, dtype=jnp.float64),
-        jnp.asarray(template_flux, dtype=jnp.float64),
-        left=0.0,
-        right=0.0,
-    )
-    return flambda_shape * (wave_rest / float(pivot_rest)) ** 2
-
-
 def _project_spectral_smooth_state_filters(
     context,
     state,
@@ -3978,9 +3965,14 @@ def _project_spectral_smooth_state_filters(
     feii_template_wave,
     feii_template_flux,
     coverage_rest,
-    sed_feii_scale,
 ):
     """Project smooth spectral features through filters from one shared log grid.
+
+    The fitted Fe II (optical-to-UV ratio, width, shift and BAL absorption
+    included) is rendered once on this grid. The part inside the spectral
+    coverage is returned as the in-spectrum Fe II and the part outside it as
+    the extrapolated Fe II, so photometric bands beyond the spectrum see the
+    same Fe II model as the spectrum, as the extrapolated lines do.
 
     Fe II broadening and Balmer-edge smoothing are the expensive operations.
     Rendering them independently on every packed filter curve creates a large
@@ -4014,9 +4006,6 @@ def _project_spectral_smooth_state_filters(
         feii_template_wave_rest=feii_template_wave,
         feii_template_flux=feii_template_flux,
     )
-    sed_feii = sed_feii_scale * _simple_feii_fnu_shape(
-        feature_wave, redshift, feii_template_wave, feii_template_flux
-    )
     if coverage_rest is None and context.fit_config.observation.fits_redshift:
         spec_wave = jnp.asarray(context.spec_wave_obs, dtype=jnp.float64)
         spec_mask = jnp.asarray(context.spec_mask, dtype=bool)
@@ -4042,7 +4031,7 @@ def _project_spectral_smooth_state_filters(
             & (feature_wave_rest <= coverage_rest[1])
         ).astype(jnp.float64)
     feii_grid = covered * rendered["feii"]
-    extrapolated_feii_grid = (1.0 - covered) * sed_feii * rendered["bal_transmission"]
+    extrapolated_feii_grid = (1.0 - covered) * rendered["feii"]
 
     def _interpolate_one(wave):
         return (
@@ -5764,26 +5753,6 @@ def evaluate_photometric_state(
             spectral_custom_narrow_photometry = (
                 spectral_custom_narrow_photometry_total * host_capture_fraction
             )
-            simple_spec_feii_shape = _simple_feii_fnu_shape(
-                spec_wave_obs,
-                redshift,
-                feii_template_wave_native,
-                feii_template_flux_native,
-            )
-            if spectral_line_coverage_rest is None:
-                spec_feii_anchor_mask = spec_mask
-            else:
-                spec_rest_for_feii = spec_wave_obs / jnp.maximum(1.0 + redshift, 1.0e-8)
-                spec_feii_anchor_mask = (
-                    spec_mask
-                    & (spec_rest_for_feii >= spectral_line_coverage_rest[0])
-                    & (spec_rest_for_feii <= spectral_line_coverage_rest[1])
-                )
-            anchor_shape = jnp.where(spec_feii_anchor_mask, simple_spec_feii_shape, 0.0)
-            anchor_spectral = jnp.where(spec_feii_anchor_mask, spectral_components.get("feii_reference", spectral_components["feii"]), 0.0)
-            sed_feii_scale = jnp.sum(anchor_shape * anchor_spectral) / jnp.maximum(
-                jnp.sum(anchor_shape * anchor_shape), 1.0e-30
-            )
             spectral_feii_photometry, spectral_extrapolated_feii_photometry, spectral_balmer_photometry = _project_spectral_smooth_state_filters(
                 context,
                 spectral_state,
@@ -5792,7 +5761,6 @@ def evaluate_photometric_state(
                 feii_template_wave_native,
                 feii_template_flux_native,
                 spectral_line_coverage_rest,
-                sed_feii_scale,
             )
             if bool(
                 spectral_cfg.fit_lines and include_spectral_lines
