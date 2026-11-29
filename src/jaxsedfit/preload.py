@@ -14,6 +14,7 @@ from __future__ import annotations
 # files in src/jaxsedfit/resources/ for provenance details.
 
 import hashlib
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -1018,6 +1019,7 @@ def _load_templates(cfg: FitConfig) -> LoadedTemplates:
         feii_wave, feii_basis, feii_mean_weights = _normalize_feii_basis(feii_wave, feii.basis, feii.mean_weights)
         feii_lumin = feii_mean_weights @ feii_basis
     elif feii.wave is not None:
+        warn_single_feii_template("an inline single Fe II template (agn.feii_template.lumin)")
         feii_wave = _inline_wavelengths_to_angstrom(feii.wave, feii.wavelength_unit, "agn.feii_template")
         feii_lumin = np.asarray(feii.lumin, dtype=float)
     elif str(feii.name) == FEII_DESI_NMF_BASIS_NAME:
@@ -1025,6 +1027,7 @@ def _load_templates(cfg: FitConfig) -> LoadedTemplates:
         feii_lumin = feii_mean_weights @ feii_basis
     else:
         _check_feii_template_name(feii.name)
+        warn_single_feii_template(f"the composite Fe II template (agn.feii_template.name={feii.name!r})")
         feii_wave, feii_lumin = _load_vendored_feii_template()
     if em.wave is not None:
         line_wave = _inline_wavelengths_to_angstrom(em.wave, em.wavelength_unit, "agn.emission_line_template")
@@ -1144,6 +1147,23 @@ def _load_vendored_feii_basis(name: str) -> tuple[np.ndarray, np.ndarray, np.nda
             cached = _normalize_feii_basis(data["wave"], data["basis"], data["mean_weights"])
         _VENDORED_FEII_BASIS_CACHE[cache_key] = cached
     return tuple(array.copy() for array in cached)
+
+
+def warn_single_feii_template(what: str) -> None:
+    """Emit the deprecation warning for a single-template Fe II model.
+
+    Parameters
+    ----------
+    what : str
+        Description of the template in use, for the message.
+    """
+    warnings.warn(
+        f"Fitting Fe II with {what} is deprecated and will be removed. Use the DESI Fe II basis "
+        f"(agn.feii_template = FeIITemplate(name={FEII_DESI_NMF_BASIS_NAME!r})), a K-component basis learned from "
+        "a Kurucz line model of DESI quasar spectra, with a fitted shape. It will become the default.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:

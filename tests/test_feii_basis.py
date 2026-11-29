@@ -124,32 +124,50 @@ def _load(feii_template):
     return _load_templates(holder)
 
 
-def test_placeholder_basis_loads_and_is_labeled_placeholder():
+def test_desi_basis_loads_is_learned_and_has_no_template_outside_its_range():
     path = resources.files("jaxsedfit").joinpath("resources/templates/feii_desi_nmf.npz")
     with np.load(str(path)) as data:
-        assert str(data["status"]) == "PLACEHOLDER"
-        assert "PLACEHOLDER" in str(data["provenance"])
-        assert data["basis"].shape == (3, data["wave"].size)
+        assert str(data["status"]) in ("PRELIMINARY", "RELEASE")
+        assert "no template" in str(data["provenance"])
         validate_feii_basis(data["wave"], data["basis"], data["mean_weights"])
+        lo, hi = (float(x) for x in data["learned_range"])
+        outside = (data["wave"] < lo) | (data["wave"] > hi)
+        # No template enters the basis: zero outside the learned rest range.
+        assert np.all(np.asarray(data["basis"])[:, outside] == 0.0)
+        k = data["basis"].shape[0]
 
     templates = _load(FeIITemplate(name="desi_nmf"))
     basis, weights = templates.feii_basis, templates.feii_mean_weights
-    assert basis.shape == (3, templates.feii_wave.size)
+    assert basis.shape == (k, templates.feii_wave.size)
     assert np.all(np.diff(templates.feii_wave) > 0.0)
     assert np.all(basis >= 0.0)
     assert np.sum(weights) == pytest.approx(1.0)
-    # The single template is the basis summed at the mean weights, normalized like the composite.
-    np.testing.assert_allclose(templates.feii_lumin, weights @ basis, rtol=1e-14)
-    assert _feii_band_mean(templates.feii_wave, templates.feii_lumin) == pytest.approx(FEII_OPTICAL_BAND_MEAN, rel=1e-12)
-    # The UV and optical pieces are the composite's, split at FEII_UV_OPTICAL_SPLIT_A.
+    # The single template is the basis summed at the mean weights, with the composite's amplitude convention.
+    np.testing.assert_allclose(templates.feii_lumin, weights @ basis, rtol=1e-12)
+    assert _feii_band_mean(templates.feii_wave, templates.feii_lumin) == pytest.approx(FEII_OPTICAL_BAND_MEAN, rel=1e-6)
+    # It is not built from the composite: its shape differs from the composite's.
     composite = _load(FeIITemplate())
-    assert composite.feii_basis is None
-    np.testing.assert_allclose(templates.feii_wave, composite.feii_wave)
-    positive_uv = (templates.feii_wave < 3000.0) & (composite.feii_lumin > 0.0)
-    uv_scale = basis[0][positive_uv] / composite.feii_lumin[positive_uv]
-    np.testing.assert_allclose(uv_scale, uv_scale[0], rtol=1e-10)
-    assert np.all(basis[0][templates.feii_wave >= FEII_UV_OPTICAL_SPLIT_A] == 0.0)
-    assert np.all(basis[1][templates.feii_wave < FEII_UV_OPTICAL_SPLIT_A] == 0.0)
+    on_both = (templates.feii_wave > 2300.0) & (templates.feii_wave < 5500.0)
+    comp_on = np.interp(templates.feii_wave[on_both], composite.feii_wave, composite.feii_lumin)
+    assert np.corrcoef(comp_on, templates.feii_lumin[on_both])[0, 1] < 0.99
+
+
+def test_single_template_fe_ii_is_deprecated():
+    from jaxsedfit.preload import _TEMPLATE_CACHE
+
+    _TEMPLATE_CACHE.clear()
+    with pytest.warns(DeprecationWarning, match="desi_nmf"):
+        _load(FeIITemplate())
+    _TEMPLATE_CACHE.clear()
+    wave = np.linspace(2000.0, 6000.0, 50)
+    with pytest.warns(DeprecationWarning, match="inline single"):
+        _load(FeIITemplate(name="mine", wave=wave, lumin=np.ones(50), wavelength_unit="angstrom"))
+    _TEMPLATE_CACHE.clear()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        _load(FeIITemplate(name="desi_nmf"))
 
 
 def test_inline_basis_is_normalized_and_validated():

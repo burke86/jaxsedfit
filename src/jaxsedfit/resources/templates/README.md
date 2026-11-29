@@ -44,14 +44,18 @@ The `dale2014/` subdirectory has its own provenance note.
     [THIRD_PARTY_NOTICES.md](../../../../LICENSES/THIRD_PARTY_NOTICES.md).
     CeCILL v2 (Article 5.3.4) allows combination with GPL code.
 
-## Fe II basis placeholder
+## DESI Fe II basis
 
 - `feii_desi_nmf.npz`
-  **PLACEHOLDER** for the DESI NMF Fe II basis (`FeIITemplate(name="desi_nmf")`).
-  It holds `wave` (rest-frame vacuum A), `basis` (3 x n), `mean_weights`
-  (1, 1, 0.25) and provenance strings (`status` is `"PLACEHOLDER"`). The three
-  components are the jaxqsofit composite above blueward of 3600 A, the
-  composite redward of 3600 A, and the composite broadened to a FWHM of
-  10000 km/s. Written by `tools/make_placeholder_feii_basis.py`; derived
-  from the files above, so the same licenses apply. Replace it with the real
-  basis.
+  The DESI Fe II basis (`FeIITemplate(name="desi_nmf")`). K basis spectra
+  learned by masked NMF from Kurucz line-model fits of DESI quasar spectra
+  (the metal blend Fe II, Fe III, Ti II and Cr II, treated as one "Fe II"
+  component), rendered at an intrinsic FWHM of 900 km/s. No template enters
+  it: it is zero outside `learned_range`. Keys: `wave` (rest-frame vacuum A),
+  `basis` (K x n), `mean_weights`, `component_names`, `learned_range`,
+  `provenance`, `status`. The file shipped now has `status` `"PRELIMINARY"`
+  (K = 3, trained on z 0.6-0.75 and 0.9-1.3, learned range 1596-5841 A) and
+  will be replaced by the round-1 basis. Built with the feii-template package
+  (`feii-basis`, https://github.com/burke86/feii-template, branch
+  `agent/jaxsedfit-package`, guide `TRAINING.md`); line data from R. L.
+  Kurucz's atomic line lists, DESI DR1 spectra.

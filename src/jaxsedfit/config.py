@@ -178,8 +178,8 @@ class FilterSet:
 
 
 FEII_TEMPLATE_NAME = "jaxqsofit"
-# Built-in K-component Fe II basis (see FeIITemplate). The vendored file is a
-# placeholder until the DESI NMF basis is added.
+# Built-in K-component Fe II basis learned from DESI spectra (see FeIITemplate).
+# The single-template Fe II model (the composite, or inline lumin) is deprecated.
 FEII_DESI_NMF_BASIS_NAME = "desi_nmf"
 FEII_BUILTIN_TEMPLATE_NAMES = (FEII_TEMPLATE_NAME, FEII_DESI_NMF_BASIS_NAME)
 _REMOVED_FEII_TEMPLATE_NAMES = ("BruhweilerVerner08",)
@@ -257,13 +257,17 @@ class FeIITemplate:
 
     Without inline arrays, ``name`` selects a built-in template:
 
-    - ``"jaxqsofit"`` (the default): the jaxqsofit (PyQSOFit) composite of the
-      Vestergaard & Wilkes (2001), Salviander et al. (2007) and Tsuzuki et al.
-      (2006) UV template and the Boroson & Green (1992) optical template.
-    - ``"desi_nmf"``: a K-component Fe II basis loaded from
-      ``resources/templates/feii_desi_nmf.npz``. The file shipped now is a
-      PLACEHOLDER (the composite split into its UV and optical pieces plus one
-      smooth third component) until the DESI NMF basis is added.
+    - ``"desi_nmf"``: the DESI Fe II basis, K spectra learned (masked NMF) from
+      Kurucz line-model fits of DESI quasar spectra; the metal blend (Fe II,
+      Fe III, Ti II and Cr II) is treated as one "Fe II" component. No template
+      enters it, so it is zero outside its learned rest range
+      (``resources/templates/feii_desi_nmf.npz``, key ``learned_range``). The
+      file shipped now is PRELIMINARY (K = 3, 1596-5841 Å).
+    - ``"jaxqsofit"`` (the current default, deprecated): the jaxqsofit
+      (PyQSOFit) composite of the Vestergaard & Wilkes (2001), Salviander et al.
+      (2007) and Tsuzuki et al. (2006) UV template and the Boroson & Green
+      (1992) optical template. Fitting with it, or with an inline single
+      ``lumin`` template, raises a DeprecationWarning.
 
     With inline arrays ``name`` is only a label. Give either ``lumin`` (one
     template, shape (n,)) or ``basis`` (K basis spectra, shape (K, n)) on the

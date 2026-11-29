@@ -4210,6 +4210,10 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
     fe_uv_flux_on_wave = None if fe_uv_flux_on_wave is None else _np_to_jnp(fe_uv_flux_on_wave)
     fe_op_flux_on_wave = None if fe_op_flux_on_wave is None else _np_to_jnp(fe_op_flux_on_wave)
     use_fe_basis = fe_basis_flux is not None
+    if not use_fe_basis:
+        from .preload import warn_single_feii_template
+
+        warn_single_feii_template("the UV + optical composite (fe_uv_* / fe_op_* arrays)")
     if use_fe_basis:
         if fe_basis_wave is None:
             raise ValueError("fe_basis_wave is required with fe_basis_flux.")

@@ -112,13 +112,20 @@ default). Give it inline, with ``wave``, ``basis`` (shape (K, n)) and
        name="mine", wave=wave, basis=basis, mean_weights=weights, wavelength_unit="angstrom"
    )
 
-``name="desi_nmf"`` loads ``resources/templates/feii_desi_nmf.npz`` (keys
-``wave``, ``basis``, ``mean_weights`` and provenance strings). **The file
-shipped now is a placeholder**, not the DESI NMF basis: the composite split at
-3600 Å into its UV and optical pieces, plus a smooth third component (the
-composite broadened to a FWHM of 10,000 km/s), with mean weights 1, 1 and
-0.25. It is written by ``tools/make_placeholder_feii_basis.py`` and will be
-replaced by the real basis. The composite stays the default.
+``name="desi_nmf"`` loads ``resources/templates/feii_desi_nmf.npz``, the DESI
+Fe II basis: K spectra learned (masked NMF) from Kurucz line-model fits of DESI
+quasar spectra, in which the metal blend (Fe II, Fe III, Ti II and Cr II) is one
+"Fe II" component. No template enters the basis, so the Fe II is zero outside
+its learned rest range (key ``learned_range``). **The file shipped now is
+preliminary** (K = 3, learned range 1596-5841 Å) and will be replaced by the
+basis trained on all redshift slices.
+
+**Deprecated: the single-template Fe II model.** Fitting with the composite
+(``name="jaxqsofit"``, still the default) or with an inline single ``lumin``
+template raises a ``DeprecationWarning``; so does the standalone model when it is
+given the composite's ``fe_uv_*`` / ``fe_op_*`` arrays without a basis. The
+default will switch to ``"desi_nmf"`` and the single-template path will be
+removed.
 
 The mean weights are normalized to sum to one. The reference shape is the basis
 summed at the mean weights, and one common factor scales all basis spectra so
