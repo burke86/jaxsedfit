@@ -104,6 +104,52 @@ def feii_optical_scale(wave_rest, log_op_over_uv, split_wave_rest=FEII_UV_OPTICA
     """
     wave_rest = jnp.asarray(wave_rest, dtype=jnp.float64)
     return jnp.where(wave_rest >= split_wave_rest, jnp.exp(log_op_over_uv), 1.0)
+
+
+def feii_basis_weights(logits, mean_weights):
+    """Return the K Fe II basis weights for K - 1 free logits.
+
+    The weights are ``softmax(log(mean_weights) + [logits..., 0])``: they are
+    positive, sum to one, and equal the (normalized) mean weights when all
+    logits are zero. A Normal(0, 1) prior on each logit therefore centers the
+    Fe II shape on the reference shape (the basis summed at the mean
+    weights), and the Fe II amplitude stays a separate parameter.
+
+    Parameters
+    ----------
+    logits : array_like
+        Free logits, shape (..., K - 1). Use an empty array for K = 1.
+    mean_weights : array_like
+        Positive reference weights, shape (K,).
+
+    Returns
+    -------
+    jax.Array
+        Basis weights, shape (..., K).
+    """
+    logits = jnp.asarray(logits, dtype=jnp.float64)
+    mean_weights = jnp.asarray(mean_weights, dtype=jnp.float64)
+    log_mean = jnp.log(mean_weights / jnp.sum(mean_weights))
+    full = jnp.concatenate([logits, jnp.zeros((*logits.shape[:-1], 1), dtype=jnp.float64)], axis=-1)
+    return jax.nn.softmax(full + log_mean, axis=-1)
+
+
+def mix_feii_basis(basis, weights):
+    """Sum the Fe II basis spectra with the given weights.
+
+    Parameters
+    ----------
+    basis : array_like
+        Basis spectra, shape (K, n).
+    weights : array_like
+        Basis weights, shape (K,).
+
+    Returns
+    -------
+    jax.Array
+        The weighted sum, shape (n,).
+    """
+    return jnp.tensordot(jnp.asarray(weights, dtype=jnp.float64), jnp.asarray(basis, dtype=jnp.float64), axes=1)
 _SFD_QUERY_CACHE: Dict[str, Any] = {}
 _LUMINOSITY_H0 = 70.0
 _LUMINOSITY_OM0 = 0.3
@@ -2613,6 +2659,9 @@ def reconstruct_posterior_components(
     return_components: bool = True,
     decompose_host: bool = True,
     redshift: float | None = None,
+    fe_basis_wave: np.ndarray | None = None,
+    fe_basis_flux: np.ndarray | None = None,
+    fe_basis_mean_weights: np.ndarray | None = None,
 ) -> Dict[str, Any]:
     """Rebuild posterior spectral components on an arbitrary rest-frame grid.
 
@@ -2664,6 +2713,13 @@ def reconstruct_posterior_components(
     redshift : float, optional
         Source redshift; required when additive custom components are present so their
         observed-frame f_nu (mJy) output can be converted to rest-frame f_lambda.
+    fe_basis_wave, fe_basis_flux, fe_basis_mean_weights : numpy.ndarray, optional
+        The K-component Fe II basis used in the fit (see
+        :func:`qso_fsps_joint_model`). When given, the Fe II is rebuilt from
+        ``Fe_norm`` and the basis weights (``Fe_basis_weights`` or, without
+        it, ``Fe_basis_logit``), and ``Fe_uv`` / ``Fe_op`` are the rendered
+        Fe II blueward and redward of FEII_UV_OPTICAL_SPLIT_A. The UV and
+        optical template arguments are then unused.
     """
     wave_out = np.asarray(wave_out, dtype=float)
     if wave_out.ndim != 1 or wave_out.size < 2 or not np.all(np.isfinite(wave_out)):
@@ -2739,9 +2795,34 @@ def reconstruct_posterior_components(
             f"second dimension {templates.shape[1]} for decompose_host={bool(decompose_host)}."
         )
 
-    fe_uv_norm = np.asarray(samples.get('Fe_uv_norm', np.zeros(n_total)), dtype=float)[sl]
-    log_fe_op_over_uv = np.asarray(samples.get('log_Fe_op_over_uv', np.zeros(n_total)), dtype=float)[sl]
-    fe_op_norm = fe_uv_norm * np.exp(log_fe_op_over_uv)
+    use_fe_basis = fe_basis_flux is not None
+    if use_fe_basis:
+        if fe_basis_wave is None:
+            raise ValueError("fe_basis_wave is required with fe_basis_flux.")
+        fe_basis_wave_j = jnp.asarray(fe_basis_wave, dtype=jnp.float64)
+        fe_basis_flux_j = jnp.asarray(fe_basis_flux, dtype=jnp.float64)
+        n_fe_basis = int(fe_basis_flux_j.shape[0])
+        mean_weights = (
+            np.full(n_fe_basis, 1.0 / n_fe_basis)
+            if fe_basis_mean_weights is None
+            else np.asarray(fe_basis_mean_weights, dtype=float)
+        )
+        fe_uv_norm = np.asarray(samples.get('Fe_norm', np.zeros(n_total)), dtype=float)[sl]
+        fe_op_norm = fe_uv_norm
+        weight_source = samples if 'Fe_basis_weights' in samples else (pred_out or {})
+        if 'Fe_basis_weights' in weight_source:
+            fe_weights = np.asarray(weight_source['Fe_basis_weights'], dtype=float)[sl]
+        else:
+            logits = np.asarray(
+                samples.get('Fe_basis_logit', np.zeros((n_total, n_fe_basis - 1))), dtype=float
+            ).reshape(n_total, n_fe_basis - 1)[sl]
+            fe_weights = np.asarray(feii_basis_weights(logits, mean_weights), dtype=float)
+    else:
+        fe_uv_norm = np.asarray(samples.get('Fe_uv_norm', np.zeros(n_total)), dtype=float)[sl]
+        log_fe_op_over_uv = np.asarray(samples.get('log_Fe_op_over_uv', np.zeros(n_total)), dtype=float)[sl]
+        fe_op_norm = fe_uv_norm * np.exp(log_fe_op_over_uv)
+        # Unused placeholder weights, so both paths share one vmapped signature.
+        fe_weights = np.ones((n_use, 1), dtype=float)
     shared_fe_fwhm = samples.get('Fe_FWHM', None)
     fe_uv_fwhm = np.asarray(
         shared_fe_fwhm if shared_fe_fwhm is not None else samples.get('Fe_uv_FWHM', np.full(n_total, 3000.0)),
@@ -2823,6 +2904,7 @@ def reconstruct_posterior_components(
         balmer_vel_i,
         reddening_a2500_i,
         poly_coeffs_i,
+        fe_weights_i,
     ):
         """Evaluate built-in host, continuum, Fe II, Balmer, and polynomial terms for one draw.
 
@@ -2860,6 +2942,8 @@ def reconstruct_posterior_components(
             Intrinsic E(B-V) in magnitudes for this draw (despite the name).
         poly_coeffs_i : jax.Array
             Calibration coefficients for degrees 2..order, shape (order - 1,).
+        fe_weights_i : jax.Array
+            Fe II basis weights for this draw, shape (K,); unused without a basis.
         """
         gal_sigma_model_i = host_kernel_sigma_kms(
             gal_sigma_i,
@@ -2891,24 +2975,37 @@ def reconstruct_posterior_components(
                 alpha=reddening_alpha,
             )
             pl_model = pl_model * reddening_atten
-        fe_uv_model = _fe_template_component(
-            wave_j,
-            jnp.asarray(fe_uv_wave, dtype=jnp.float64),
-            jnp.asarray(fe_uv_flux, dtype=jnp.float64),
-            fe_uv_norm_i,
-            combine_gaussian_sigma(fe_uv_fwhm_i, fwhm_inst_kms),
-            fe_uv_shift_i,
-            convolution_method=convolution_method,
-        )
-        fe_op_model = _fe_template_component(
-            wave_j,
-            jnp.asarray(fe_op_wave, dtype=jnp.float64),
-            jnp.asarray(fe_op_flux, dtype=jnp.float64),
-            fe_op_norm_i,
-            combine_gaussian_sigma(fe_op_fwhm_i, fwhm_inst_kms),
-            fe_op_shift_i,
-            convolution_method=convolution_method,
-        )
+        if use_fe_basis:
+            fe_model = _fe_template_component(
+                wave_j,
+                fe_basis_wave_j,
+                mix_feii_basis(fe_basis_flux_j, fe_weights_i),
+                fe_uv_norm_i,
+                combine_gaussian_sigma(fe_uv_fwhm_i, fwhm_inst_kms),
+                fe_uv_shift_i,
+                convolution_method=convolution_method,
+            )
+            fe_uv_model = jnp.where(wave_j < FEII_UV_OPTICAL_SPLIT_A, fe_model, 0.0)
+            fe_op_model = fe_model - fe_uv_model
+        else:
+            fe_uv_model = _fe_template_component(
+                wave_j,
+                jnp.asarray(fe_uv_wave, dtype=jnp.float64),
+                jnp.asarray(fe_uv_flux, dtype=jnp.float64),
+                fe_uv_norm_i,
+                combine_gaussian_sigma(fe_uv_fwhm_i, fwhm_inst_kms),
+                fe_uv_shift_i,
+                convolution_method=convolution_method,
+            )
+            fe_op_model = _fe_template_component(
+                wave_j,
+                jnp.asarray(fe_op_wave, dtype=jnp.float64),
+                jnp.asarray(fe_op_flux, dtype=jnp.float64),
+                fe_op_norm_i,
+                combine_gaussian_sigma(fe_op_fwhm_i, fwhm_inst_kms),
+                fe_op_shift_i,
+                convolution_method=convolution_method,
+            )
         bc_model = _balmer_continuum_jax(
             wave_j,
             balmer_norm_i,
@@ -2963,6 +3060,7 @@ def reconstruct_posterior_components(
         jnp.asarray(balmer_vel, dtype=jnp.float64),
         jnp.asarray(reddening_ebv, dtype=jnp.float64),
         poly_coeffs_j,
+        jnp.asarray(fe_weights, dtype=jnp.float64),
     )
 
     component_draws = {
@@ -3995,7 +4093,8 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
                          emit_deterministics=True,
                          custom_components: Sequence[CustomComponentSpec] | None = None,
                          custom_line_components: Sequence[CustomLineComponentSpec] | None = None,
-                         pixel_mask=None):
+                         pixel_mask=None,
+                         fe_basis_wave=None, fe_basis_flux=None, fe_basis_mean_weights=None):
     """Joint AGN+host spectral forward model for NumPyro inference.
 
     Intrinsic reddening behavior
@@ -4079,6 +4178,20 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
         Pixels that enter the likelihood; None uses all. Batched fits pad spectra
         to a common length with masked pixels. A ``"line_mask"`` entry of
         ``tied_line_meta`` likewise zeroes lines a spectrum does not cover.
+    fe_basis_wave : array_like or None
+        Rest-frame wavelengths of a K-component Fe II basis in Angstrom, shape (n,).
+    fe_basis_flux : array_like or None
+        K-component Fe II basis, shape (K, n). When given (with ``fit_fe``), it
+        replaces the UV and optical templates: the Fe II amplitude is
+        ``Fe_norm`` (same default prior as ``Fe_uv_norm``), K - 1 logits
+        ``Fe_basis_logit`` (Normal(0, 1)) set the basis weights (see
+        :func:`feii_basis_weights`, recorded as ``Fe_basis_weights``), and the
+        mixed basis shares ``Fe_FWHM`` and ``Fe_shift``. The rendered Fe II is
+        reported blueward and redward of FEII_UV_OPTICAL_SPLIT_A as the UV and
+        optical Fe II models.
+    fe_basis_mean_weights : array_like or None
+        Positive reference weights of the basis, shape (K,); None gives equal
+        weights.
     """
     has_observed_flux = flux is not None
     wave = _np_to_jnp(wave)
@@ -4096,6 +4209,20 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
     fe_op_flux = _np_to_jnp(fe_op_flux)
     fe_uv_flux_on_wave = None if fe_uv_flux_on_wave is None else _np_to_jnp(fe_uv_flux_on_wave)
     fe_op_flux_on_wave = None if fe_op_flux_on_wave is None else _np_to_jnp(fe_op_flux_on_wave)
+    use_fe_basis = fe_basis_flux is not None
+    if use_fe_basis:
+        if fe_basis_wave is None:
+            raise ValueError("fe_basis_wave is required with fe_basis_flux.")
+        fe_basis_wave = _np_to_jnp(fe_basis_wave)
+        fe_basis_flux = _np_to_jnp(fe_basis_flux)
+        if fe_basis_flux.ndim != 2 or fe_basis_flux.shape[1] != fe_basis_wave.shape[0]:
+            raise ValueError("fe_basis_flux must have shape (K, n) matching fe_basis_wave.")
+        n_fe_basis = int(fe_basis_flux.shape[0])
+        fe_basis_mean_weights = (
+            jnp.full((n_fe_basis,), 1.0 / n_fe_basis)
+            if fe_basis_mean_weights is None
+            else _np_to_jnp(fe_basis_mean_weights)
+        )
     balmer_static_terms = None
     if balmer_bb_shape is not None and balmer_tau_shape is not None and balmer_below_edge is not None:
         balmer_static_terms = (
@@ -4287,7 +4414,26 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
         ebv = jnp.asarray(0.0)
         reddening_a2500 = jnp.asarray(0.0)
 
-    if fit_fe:
+    if fit_fe and use_fe_basis:
+        # K-component basis: one amplitude and K - 1 logits for the weights.
+        fe_uv_norm = _sample_positive_distribution(
+            prior_config,
+            value_key='Fe_norm',
+            log_key='log_Fe_norm',
+            default_value_distribution=dist.LogNormal(np.log(1.0e-3), 2.0),
+            default_log_distribution=dist.Normal(np.log(1.0e-3), 2.0),
+        )
+        if n_fe_basis > 1:
+            fe_basis_logit = numpyro.sample(
+                'Fe_basis_logit', dist.Normal(0.0, 1.0).expand([n_fe_basis - 1]).to_event(1)
+            )
+        else:
+            fe_basis_logit = jnp.zeros((0,))
+        fe_basis_weights = numpyro.deterministic(
+            'Fe_basis_weights', feii_basis_weights(fe_basis_logit, fe_basis_mean_weights)
+        )
+        fe_op_norm = fe_uv_norm
+    elif fit_fe:
         fe_uv_norm = _sample_positive_distribution(
             prior_config,
             value_key='Fe_uv_norm',
@@ -4297,6 +4443,7 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
         )
         log_fe_op_over_uv = _sample_prior(prior_config, 'log_Fe_op_over_uv', dist.Normal(0.0, 1.0))
         fe_op_norm = fe_uv_norm * jnp.exp(log_fe_op_over_uv)
+    if fit_fe:
         fe_fwhm_value_key = next(
             (key for key in ('Fe_FWHM', 'Fe_uv_FWHM', 'Fe_op_FWHM') if key in prior_config),
             'Fe_FWHM',
@@ -4398,7 +4545,21 @@ def qso_fsps_joint_model(wave, flux, err, conti_priors, tied_line_meta, fsps_gri
         )
         if fit_reddening else jnp.ones_like(wave)
     )
-    if fit_fe:
+    if fit_fe and use_fe_basis:
+        # Broaden the mixed basis once, then report it blueward and redward of
+        # FEII_UV_OPTICAL_SPLIT_A as the UV and optical Fe II models.
+        fe_model_intrinsic = _fe_template_component(
+            wave,
+            fe_basis_wave,
+            mix_feii_basis(fe_basis_flux, fe_basis_weights),
+            fe_uv_norm,
+            combine_gaussian_sigma(fe_uv_fwhm, fwhm_inst_kms),
+            fe_uv_shift,
+            convolution_method=convolution_method,
+        )
+        fe_uv_model_intrinsic = jnp.where(wave < FEII_UV_OPTICAL_SPLIT_A, fe_model_intrinsic, 0.0)
+        fe_op_model_intrinsic = fe_model_intrinsic - fe_uv_model_intrinsic
+    elif fit_fe:
         fe_uv_fwhm_model = combine_gaussian_sigma(fe_uv_fwhm, fwhm_inst_kms)
         fe_op_fwhm_model = combine_gaussian_sigma(fe_op_fwhm, fwhm_inst_kms)
         fe_uv_model_intrinsic = _fe_template_component(
