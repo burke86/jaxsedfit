@@ -545,7 +545,7 @@ per-spectrum calibration and aperture capture.
      - Balmer edge optical depth.
    * - ``spectral_balmer_series_scale``
      - dimensionless
-     - Scale factor of the broad high-order Balmer series (H-epsilon and up) on its case-B flux ratios to the fitted broad H-beta. Default prior: log-normal with median 1 and a width of ln 3. Sampled only when the Balmer continuum is enabled and the line table has ``Hb_br``.
+     - Scale factor of the broad high-order Balmer series on its case-B flux ratios, relative to the fitted broad H-beta, or, without broad H-beta, to the Balmer continuum at the edge (see :doc:`agn`). Default prior: log-normal with median 1 and a width of ln 3. Sampled whenever the Balmer continuum is enabled.
    * - ``spectral_line_amp_<name>``
      - mJy
      - Simple-line sampled peak amplitude in the reference observed calibration coordinate.

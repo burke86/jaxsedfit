@@ -18,13 +18,22 @@ import jax.numpy as jnp
 import numpyro
 import numpyro.distributions as dist
 
-from .balmer_series import BALMER_SERIES_SCALE_PRIOR_SIGMA, hbeta_anchor_indices, render_balmer_series
+from dataclasses import replace
+
+from .balmer import (
+    BALMER_SERIES_SCALE_PRIOR_SIGMA,
+    balmer_series_plan,
+    continuum_tied_series_anchor,
+    hbeta_profile_from_components,
+    render_balmer_series,
+)
 from .spectral_defaults import _build_default_prior_config
 from .spectral_model import (
     BALMER_VEL_KMS_DEFAULT,
     BALMER_VEL_KMS_MAX,
     C_KMS,
     _balmer_continuum_jax,
+    _broad_line_mask,
     _line_meta_array,
     _line_meta_broad_mask,
     _fe_template_component,
@@ -81,9 +90,10 @@ class SpectralComponentConfig:
     ``exp(feii_log_op_over_uv)``, so with an optical pivot the Fe II amplitude
     at the pivot is ``feii_norm * exp(feii_log_op_over_uv)``. With the Balmer
     continuum, the broad high-order Balmer series (H-epsilon and up, see
-    :mod:`jaxsedfit.balmer_series`) is added to the Balmer component, tied to
-    the fitted ``Hb_br`` profile with one scale factor
-    (``balmer_series_scale``). These Normal/LogNormal sample sites advertise
+    :mod:`jaxsedfit.balmer`) is added to the Balmer component, tied to
+    the fitted broad H-beta profile with one scale factor
+    (``balmer_series_scale``); without broad H-beta the series is tied to the
+    continuum at the edge instead. These Normal/LogNormal sample sites advertise
     optional exact standard-Normal NUTS coordinates. Runners that do not
     enable that reparameterization keep the original physical sites and
     standalone behavior unchanged.
@@ -707,39 +717,71 @@ def _flambda_shape_to_fnu_mjy_shape(wave_rest, flambda_shape, pivot_rest):
     return flambda_shape * jnp.square(jnp.clip(wave_rest, 1.0e-8, None) / pivot)
 
 
-def _balmer_series_anchor(line_diagnostics, cfg: SpectralComponentConfig):
-    """Return the broad H-beta components that anchor the high-order Balmer series.
+def _balmer_series_plan(cfg: SpectralComponentConfig):
+    """Static plan of the high-order Balmer series for this configuration.
 
-    The series needs the fitted broad H-beta line of the tied line table. It
-    returns None when the table has no ``Hb_br`` row (for example when the
-    spectrum does not reach H-beta), and the series is then left out.
+    Returns the indices of the broad H-beta components among the fitted line
+    components (None without broad H-beta) and the first series level, one
+    above the highest broad Balmer line of the full line table (at least 6,
+    see :func:`jaxsedfit.balmer.balmer_series_first_level`). The plan does not
+    depend on ``use_lines``, so a smooth-feature rendering without lines uses
+    the same first level.
     """
-    if not line_diagnostics or not cfg.tied_lines or cfg.line_centers_rest is not None:
-        return None
-    tied_line_meta = build_joint_tied_line_meta(cfg)
-    if tied_line_meta is None:
-        return None
-    indices = hbeta_anchor_indices(tied_line_meta["names"], _line_meta_broad_mask(tied_line_meta))
-    if indices.size == 0:
-        return None
-    amps = jnp.asarray(line_diagnostics["line_amp_per_component"], dtype=jnp.float64)[indices]
-    mus = jnp.asarray(line_diagnostics["line_mu_per_component"], dtype=jnp.float64)[indices]
-    ln_lambda0 = jnp.asarray(line_diagnostics["line_ln_lambda0_per_component"], dtype=jnp.float64)[indices]
-    sigs = jnp.asarray(line_diagnostics["line_sig_per_component"], dtype=jnp.float64)[indices]
-    return amps, mus - ln_lambda0, sigs
+    if cfg.line_centers_rest is not None:
+        waves = np.asarray(cfg.line_centers_rest, dtype=float)
+        names = cfg.line_names or tuple(f"line_{i}" for i, _ in enumerate(waves))
+        broad_names = {str(name) for name in cfg.broad_line_names}
+        broad = np.asarray([str(name) in broad_names for name in names], dtype=float)
+        return balmer_series_plan(waves, broad, waves, broad)
+    if not cfg.tied_lines:
+        return balmer_series_plan(np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0))
+    line_cfg = replace(cfg, use_lines=True)
+    meta = build_joint_tied_line_meta(line_cfg)
+    if meta is None:
+        component_waves, component_broad = np.zeros(0), np.zeros(0)
+    else:
+        component_waves = np.asarray(meta["line_lambda"], dtype=float)
+        component_broad = _line_meta_broad_mask(meta)
+    table = _line_table_from_prior_config(_component_prior_config(line_cfg)) or []
+    rows = list(normalize_line_definitions(table))
+    table_waves = np.asarray([float(row["lambda"]) for row in rows], dtype=float)
+    table_broad = _broad_line_mask([row.get("linename", "") for row in rows])
+    return balmer_series_plan(component_waves, component_broad, table_waves, table_broad)
 
 
-def _render_balmer_series_state(wave_rest, state, extra_sigma_ln=0.0):
-    """Render the high-order Balmer series (f_nu, mJy) from a sampled feature state."""
-    return render_balmer_series(
+def _render_balmer_series_state(wave_rest, state, cfg: SpectralComponentConfig, extra_sigma_ln=0.0):
+    """Render the high-order Balmer series (f_nu, mJy) from a sampled feature state.
+
+    With broad H-beta in the state (``balmer_series_hbeta_*``, non-zero) the
+    series follows the H-beta profile and flux. Otherwise it is tied to the
+    Balmer continuum at the edge with the continuum velocity, in the same f_nu
+    shape convention as the continuum. ``balmer_series_scale`` multiplies
+    either anchor.
+    """
+    n_min = _balmer_series_plan(cfg)["n_min"]
+    scale = state["balmer_series_scale"]
+    amp, dmu, sig = continuum_tied_series_anchor(state["balmer_norm"], state["balmer_vel"])
+    tied = _flambda_shape_to_fnu_mjy_shape(
         wave_rest,
-        state["balmer_series_anchor_amp"],
-        state["balmer_series_anchor_dmu"],
-        state["balmer_series_anchor_sig"],
-        state["balmer_series_scale"],
+        render_balmer_series(
+            wave_rest, amp, dmu, sig, scale, flux_density="flambda", extra_sigma_ln=extra_sigma_ln, n_min=n_min
+        ),
+        cfg.balmer_fnu_pivot_rest,
+    )
+    if "balmer_series_hbeta_amp" not in state:
+        return tied
+    hbeta_amp = jnp.asarray(state["balmer_series_hbeta_amp"], dtype=jnp.float64)
+    from_hbeta = render_balmer_series(
+        wave_rest,
+        hbeta_amp,
+        state["balmer_series_hbeta_dmu"],
+        state["balmer_series_hbeta_sig"],
+        scale,
         flux_density="fnu",
         extra_sigma_ln=extra_sigma_ln,
+        n_min=n_min,
     )
+    return jnp.where(jnp.sum(jnp.abs(hbeta_amp)) > 0.0, from_hbeta, tied)
 
 
 def render_joint_feature_state(
@@ -808,8 +850,8 @@ def render_joint_feature_state(
         )
         balmer = _flambda_shape_to_fnu_mjy_shape(wave_rest, balmer_flambda, cfg.balmer_fnu_pivot_rest)
     balmer_series = jnp.zeros_like(wave_obs)
-    if cfg.use_balmer_continuum and "balmer_series_scale" in state:
-        balmer_series = _render_balmer_series_state(wave_rest, state)
+    if cfg.use_balmer_continuum and "balmer_series_scale" in state and "balmer_norm" in state:
+        balmer_series = _render_balmer_series_state(wave_rest, state, cfg)
         balmer = balmer + balmer_series
 
     raw_custom = _render_custom_components(wave_obs, wave_rest, state, cfg)
@@ -1042,27 +1084,35 @@ def evaluate_joint_spectral_components(
             cfg.balmer_fnu_pivot_rest,
         )
 
-    # High-order Balmer lines (n >= 7) of the broad-line region, tied to the
-    # fitted broad H-beta profile with case-B ratios times one scale factor.
-    # They are part of the Balmer component and join the continuum at the edge.
+    # High-order Balmer lines of the broad-line region, tied to the fitted
+    # broad H-beta (or, without it, to the Balmer continuum at the edge) with
+    # case-B ratios times one scale factor. They are part of the Balmer
+    # component and join the continuum at the edge.
     balmer_series_model = jnp.zeros_like(wave_obs)
     balmer_series_state = {}
-    balmer_series_anchor = (
-        _balmer_series_anchor(line_diagnostics, cfg) if cfg.use_balmer_continuum else None
-    )
-    if balmer_series_anchor is not None:
+    if cfg.use_balmer_continuum:
         balmer_series_scale = _sample_standardizable_feature_prior(
             f"{site_prefix}_balmer_series_scale",
             dist.LogNormal(0.0, BALMER_SERIES_SCALE_PRIOR_SIGMA),
         )
-        balmer_series_state = {
-            "balmer_series_scale": balmer_series_scale,
-            "balmer_series_anchor_amp": balmer_series_anchor[0],
-            "balmer_series_anchor_dmu": balmer_series_anchor[1],
-            "balmer_series_anchor_sig": balmer_series_anchor[2],
-        }
+        balmer_series_state = {"balmer_series_scale": balmer_series_scale}
+        hbeta = _balmer_series_plan(cfg)["hbeta"] if line_diagnostics else None
+        if hbeta is not None:
+            hbeta_amp, hbeta_dmu, hbeta_sig = hbeta_profile_from_components(
+                line_diagnostics["line_amp_per_component"],
+                line_diagnostics["line_mu_per_component"],
+                line_diagnostics["line_ln_lambda0_per_component"],
+                line_diagnostics["line_sig_per_component"],
+                hbeta,
+            )
+            balmer_series_state.update(
+                balmer_series_hbeta_amp=hbeta_amp,
+                balmer_series_hbeta_dmu=hbeta_dmu,
+                balmer_series_hbeta_sig=hbeta_sig,
+            )
+        render_state = {**balmer_series_state, "balmer_norm": balmer_norm, "balmer_vel": balmer_vel}
         balmer_series_model = _broaden_per_instrument(
-            lambda sigma_inst: _render_balmer_series_state(wave_rest, balmer_series_state, sigma_inst),
+            lambda sigma_inst: _render_balmer_series_state(wave_rest, render_state, cfg, sigma_inst),
             sigma_inst_ln,
             wave_rest,
             instrument_index,

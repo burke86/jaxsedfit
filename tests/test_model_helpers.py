@@ -1022,24 +1022,19 @@ def test_balmer_continuum_has_3646_angstrom_edge_and_blueward_emission():
 
 
 def test_balmer_continuum_planck_factor_uses_grahsp_angstrom_kelvin_constant():
+    from jaxsedfit.balmer import BALMER_EDGE_A, balmer_continuum_unbroadened
+
     wave = np.linspace(1000.0, 3646.0, 2647)
-    balmer = np.asarray(
-        _balmer_continuum_jax(
-            wave,
-            balmer_norm=1.0,
-            balmer_te=15000.0,
-            balmer_tau=1.0,
-            balmer_vel=3000.0,
-        )
-    )
+    # The unbroadened shape; broadening is checked against GRAHSP elsewhere.
+    balmer = np.asarray(balmer_continuum_unbroadened(wave, 1.0, 1.0, 15000.0))
 
     idx_1500 = np.argmin(np.abs(wave - 1500.0))
     idx_2000 = np.argmin(np.abs(wave - 2000.0))
     h_c_per_k_B_angstrom = 1.439e8
     ratio_wave = np.asarray([wave[idx_1500], wave[idx_2000]])
-    tau = (ratio_wave / 3646.0) ** 3
+    tau = (ratio_wave / BALMER_EDGE_A) ** 3
     bb = (ratio_wave**-5) / np.expm1(h_c_per_k_B_angstrom / (15000.0 * ratio_wave))
-    bb0 = (3646.0**-5) / np.expm1(h_c_per_k_B_angstrom / (15000.0 * 3646.0))
+    bb0 = (BALMER_EDGE_A**-5) / np.expm1(h_c_per_k_B_angstrom / (15000.0 * BALMER_EDGE_A))
     expected = (1.0 - np.exp(-tau)) * bb / bb0 / (1.0 - np.exp(-1.0))
 
     assert balmer[idx_1500] / balmer[idx_2000] == pytest.approx(expected[0] / expected[1], rel=1.0e-6)

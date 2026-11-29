@@ -40,8 +40,8 @@ importing implementation helpers from the ``spectral_*`` modules.
 
 .. autofunction:: normal_lognormal_standardization_reparam
 
-High-order Balmer series
-------------------------
+Balmer continuum and high-order Balmer series
+---------------------------------------------
 
-.. automodule:: jaxsedfit.balmer_series
-   :members: render_balmer_series, balmer_series_line_weights, balmer_wavelength_vacuum
+.. automodule:: jaxsedfit.balmer
+   :members: balmer_continuum, balmer_continuum_unbroadened, render_balmer_series, continuum_tied_series_anchor, balmer_series_plan, balmer_series_first_level, balmer_wavelength_vacuum

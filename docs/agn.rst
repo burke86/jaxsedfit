@@ -236,50 +236,70 @@ emission-line galaxies: the resolved [O II] 3726, 3729 doublet, [Ne III], narrow
 Balmer lines, [O III] 4363 and others. All of these lines belong to the AGN model,
 so in a joint fit they also absorb line emission from the host's star formation.
 
-High-order Balmer series
-------------------------
+Balmer continuum and high-order Balmer series
+---------------------------------------------
 
-The broad-line region also emits the Balmer lines above H-delta, up to the series
-limit at 3647.05 Å. These lines are too blended to fit one by one, but together
-they fill 3650–4000 Å and join the Balmer continuum at the edge (the "small blue
-bump"). Whenever the Balmer continuum is enabled, jaxsedfit adds them as one
-component, :mod:`jaxsedfit.balmer_series`:
+Every fit (photometry only, spectrum only, joint, and standalone ``jaxqsofit``)
+uses one Balmer model, :mod:`jaxsedfit.balmer`. It has two pieces.
 
-* Each line has the profile of the broad H-beta line: the same Gaussian
-  components, widths and velocity offsets, shifted to the vacuum wavelength of
-  the transition, :math:`\lambda_n = 1 / [R_{\rm H} (1/4 - 1/n^2)]` with
-  :math:`R_{\rm H} = 109677.58` cm\ :sup:`−1`.
-* The line fluxes are case-B ratios to the broad H-beta flux (Storey & Hummer
-  1995, :math:`T = 10^4` K: H-epsilon 0.159, H8 0.105, H9 0.0731, H10 0.0530,
-  then :math:`\propto n^{-3}`) times one scale factor.
+**Balmer continuum.** The GRAHSP form: a 15,000 K blackbody times
+:math:`1 - e^{-\tau (\lambda / \lambda_{\rm edge})^3}`, zero redward of the edge
+before broadening. The normalization (``balmer_norm``, ``spectral_balmer_norm``,
+``Balmer_norm``) is the flux density at the edge before broadening. The edge is at
+the vacuum Balmer limit, :math:`\lambda_{\rm edge} = 3647.05` Å. The edge is
+convolved exactly with a Gaussian of velocity sigma ``balmer_vel`` (not a FWHM),
+plus the instrumental resolution, on a fixed ln(λ) grid by FFT.
+
+**High-order Balmer series.** The broad-line region also emits the Balmer lines
+above the last tabulated broad Balmer line, up to the limit. They are too blended
+to fit one by one, but together they fill 3650–4000 Å and join the continuum at
+the edge (the "small blue bump"):
+
+* The line fluxes are case-B ratios (Storey & Hummer 1995, :math:`T = 10^4` K:
+  H-epsilon 0.159, H8 0.105, H9 0.0731, H10 0.0530, then :math:`\propto n^{-3}`)
+  at the vacuum wavelengths
+  :math:`\lambda_n = 1 / [R_{\rm H} (1/4 - 1/n^2)]`,
+  :math:`R_{\rm H} = 109677.58` cm\ :sup:`−1`, times one scale factor.
 * The series runs to :math:`n = 50`, 6 Å from the limit. The higher lines would
-  add 1% of the H-beta flux inside those last 6 Å, where the broadened
-  continuum edge already describes the merged emission. The Balmer continuum is
-  zero redward of 3646 Å before broadening and every series line lies redward
-  of the limit, so the two never describe the same emission.
-* Only broad-line emission is modeled. The narrow high-order Balmer lines and
-  the nebular Balmer continuum come from the host nebular emission (see
-  :doc:`host`), so they are not part of the AGN model.
+  add 1% of the H-beta flux inside those last 6 Å, where the broadened continuum
+  edge already describes the merged emission. Every series line lies redward of
+  the limit and the continuum is zero redward of it before broadening, so the two
+  never describe the same emission.
+* Only broad-line emission is modeled. The narrow high-order Balmer lines and the
+  nebular Balmer continuum come from the host nebular emission (see :doc:`host`).
+* The series starts one level above the highest broad Balmer line of the line
+  table, and never below H-delta. The default spectral table ends with broad
+  H-delta (``Hd_br``), so the spectral series starts at H-epsilon (:math:`n = 7`).
+  The native photometric table (identical to GRAHSP) ends with H-gamma, so the
+  photometric series starts at H-delta (:math:`n = 6`). No transition is counted
+  twice, also when a joint fit extrapolates the native H-beta and H-gamma to bands
+  outside the spectrum.
 
-The series starts after the last Balmer line of each line table, so no transition
-is counted twice:
+The series amplitude follows one rule with two anchors:
 
-* In spectral and joint fits, the default line table ends with broad H-delta
-  (``Hd_br``), so the series starts at H-epsilon (:math:`n = 7`) and follows the
-  fitted ``Hb_br`` profile. The scale factor ``spectral_balmer_series_scale`` is
-  fitted, with a log-normal prior of median 1 (case B) and a width of a factor
-  of 3. A custom table without ``Hb_br``, or a spectrum that does not reach
-  H-beta, has no series.
-* In photometry-only fits, the native line table (identical to GRAHSP) ends with
-  H-gamma, so the series starts at H-delta (:math:`n = 6`) with the native
-  broad-line width. That table has H-gamma/H-beta = 0.25, which is 0.53 times
-  case B. The series continues this decrement with the case-B ratios to
-  H-gamma, so its scale factor is fixed at 0.25/0.468. Photometry alone cannot
-  constrain a free factor.
+* **Broad H-beta in the fit.** Each series line has the fitted broad H-beta
+  profile (the same Gaussian components, widths and velocity offsets) and the
+  case-B flux ratio to the broad H-beta flux.
+* **No broad H-beta** (for example an optical spectrum at :math:`z \gtrsim 1`, or
+  a fit without lines). The series is tied to the Balmer continuum. The case-B
+  series has a flat pseudo-continuum just redward of the limit,
+  :math:`1.82 \times 10^{-3}` Å\ :sup:`−1` times the H-beta flux, and setting it
+  equal to the unbroadened continuum at the edge gives the H-beta-equivalent
+  flux. The line profile is one Gaussian with the Balmer-continuum velocity
+  sigma.
 
-The series is part of the Balmer component (``balmer_rest_sed`` and
-``spectral_balmer_model``). ``spectral_balmer_series_model`` holds the series on
-its own.
+In both cases the scale factor (``spectral_balmer_series_scale`` in jaxsedfit,
+``Balmer_series_scale`` in the standalone model) has a log-normal prior with
+median 1 and a width of a factor of 3. When neither H-beta nor the Balmer edge is
+in the spectrum, the series and continuum are set by their priors only and, at
+those wavelengths, contribute nothing to the spectral pixels. In photometry-only
+fits the factor is fixed: the native table has H-gamma/H-beta = 0.25, which is
+0.53 times case B, and the series continues that decrement with the case-B ratios
+to H-gamma.
+
+The series is part of the Balmer component (``balmer_rest_sed``,
+``spectral_balmer_model``, ``f_bc_model``). ``spectral_balmer_series_model`` and
+``f_balmer_series_model`` hold the series on its own.
 
 Custom components
 -----------------
