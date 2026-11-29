@@ -14,9 +14,11 @@ OUT = "/Users/colinburke/research/jaxsedfit-balmerseries/pr-assets"
 SERIES_COLOR = "#6b46c1"
 ZOOM = (3000.0, 4200.0)
 
-before = dict(np.load(f"{OUT}/fit_main.npz"))
-after = dict(np.load(f"{OUT}/fit_branch.npz"))
+TARGET = sys.argv[1]
+before = dict(np.load(f"{OUT}/fit_{TARGET}_main.npz"))
+after = dict(np.load(f"{OUT}/fit_{TARGET}_branch.npz"))
 z = float(before["z"])
+STEM = f"{OUT}/desi_{TARGET}"
 
 
 def to_flambda(fit, key):
@@ -62,7 +64,8 @@ def draw(ax, fit, xlim, title, features_only=False):
         ax.plot(rest[sel], features[sel], color=PLOT_COLORS["model"], lw=1.3, label="Lines + Fe II + Balmer")
         for values, label, color, ls in components(fit)[2:]:
             ax.plot(rest[sel], values[sel], color=color, lw=1.1, ls=ls, label=label)
-        ax.set_ylim(-1.0, 9.0)
+        top = max(float(np.nanmax(features[sel])), 1.0e-3)
+        ax.set_ylim(-0.25 * top, 1.6 * top)
     else:
         ax.plot(rest[good], flux[good], color=PLOT_COLORS["data"], lw=0.5, label="DESI")
         for values, label, color, ls in components(fit):
@@ -104,8 +107,8 @@ axes[1].set_xlabel("Rest-frame wavelength (Å)")
 handles, labels = axes[1].get_legend_handles_labels()
 fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=9, frameon=False)
 fig.tight_layout(rect=(0, 0.07, 1, 1))
-fig.savefig(f"{OUT}/desi_balmer_series_full.pdf")
-fig.savefig(f"{OUT}/desi_balmer_series_full.png", dpi=110)
+fig.savefig(f"{STEM}_full.pdf")
+fig.savefig(f"{STEM}_full.png", dpi=110)
 
 # Zoom: full model, AGN features, and standardized residuals.
 fig, axes = plt.subplots(3, 2, figsize=(12, 9.5), sharex=True, gridspec_kw={"height_ratios": [3, 2, 1.2]})
@@ -130,8 +133,8 @@ for h, l in keep:
         seen.add(l); handles.append(h); labels.append(l)
 fig.legend(handles, labels, loc="lower center", ncol=5, fontsize=9, frameon=False)
 fig.tight_layout(rect=(0, 0.07, 1, 1))
-fig.savefig(f"{OUT}/desi_balmer_series_zoom.pdf")
-fig.savefig(f"{OUT}/desi_balmer_series_zoom.png", dpi=110)
-print(f"chi2 3000-4200 A: before {chi_before:.1f}, after {chi_after:.1f}, pixels {n_zoom}")
+fig.savefig(f"{STEM}_zoom.pdf")
+fig.savefig(f"{STEM}_zoom.png", dpi=110)
+print(f"{TARGET} z={z:.3f} chi2 3000-4200 A: before {chi_before:.1f}, after {chi_after:.1f}, pixels {n_zoom}")
 for key in ("spectral_balmer_series_scale", "spectral_balmer_norm", "spectral_balmer_tau", "spectral_balmer_vel"):
     print(key, before.get(key), after.get(key))

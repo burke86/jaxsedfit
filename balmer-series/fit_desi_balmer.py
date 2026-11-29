@@ -1,7 +1,8 @@
 """Fit one DESI quasar spectrum with jaxsedfit (spectrum only, MAP) and save the components.
 
-Usage: python fit_desi_balmer.py <label> <output.npz>
+Usage: python fit_desi_balmer.py <label> <spectrum.pkl> <output.npz>
 Run once with jaxsedfit main on PYTHONPATH (label "main") and once with the branch.
+The pickle holds ``wave`` (observed A), ``flux`` and ``ivar`` (DESI 1e-17 units) and ``z``.
 """
 import pickle
 import sys
@@ -14,11 +15,11 @@ from jaxsedfit import (
     OutputConfig, SpectroscopyData, SpectrumConfig,
 )
 
-TARGET = "b39627631330591984"
-label, out_path = sys.argv[1], sys.argv[2]
+label, data_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+TARGET = data_path.rsplit("/", 1)[-1].removesuffix(".pkl")
 print("jaxsedfit from", jaxsedfit.__file__, flush=True)
 
-d = pickle.load(open(f"/Users/colinburke/research/feii_template/data/{TARGET}.pkl", "rb"))
+d = pickle.load(open(data_path, "rb"))
 wave = np.asarray(d["wave"], float)
 ivar = np.asarray(d["ivar"], float)
 good = np.isfinite(d["flux"]) & (ivar > 0)
@@ -69,6 +70,8 @@ save = dict(
 )
 if "spectral_balmer_series_model" in pred.keys():
     save["balmer_series"] = first(pred["spectral_balmer_series_model"])
+if "spectral_line_amp_per_component" in pred.keys():
+    save["line_amp_per_component"] = first(pred["spectral_line_amp_per_component"])
 for key in ("spectral_balmer_series_scale", "spectral_balmer_norm", "spectral_balmer_tau", "spectral_balmer_vel"):
     if key in pred.keys():
         save[key] = float(np.ravel(np.asarray(pred[key], float))[0])
