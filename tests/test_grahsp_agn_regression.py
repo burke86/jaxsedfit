@@ -202,19 +202,20 @@ def test_biattenuation_matches_grahsp_static_reference():
 
 
 def test_balmer_continuum_matches_grahsp_activatelines_static_reference():
-    wave_a = np.asarray([2000.0, 2400.0, 2500.0, 3000.0, 3500.0, 3646.0, 3700.0])
-    expected_per_a = np.asarray(
-        [
-            1.0402884492667541,
-            1.532217526900752,
-            1.6332469423985052,
-            1.9829152680878477,
-            2.0235488951859155,
-            0.9856281353537738,
-            0.0,
-        ]
-    )
+    """The shared Balmer continuum keeps the GRAHSP shape and edge normalization.
 
+    GRAHSP evaluates the exact unbroadened shape below 2500 A and a linear
+    approximation to the broadened edge above it. jaxsedfit convolves the edge
+    exactly (jaxsedfit.balmer), so only the unbroadened reference points are
+    compared tightly. The edge moved from 3646 A to the vacuum series limit,
+    3647.05 A, which changes these points by less than 2e-4.
+    """
+    wave_a = np.asarray([2000.0, 2400.0, 2500.0])
+    expected_per_a = np.asarray([1.0402884492667541, 1.532217526900752, 1.6332469423985052])
+    from jaxsedfit.balmer import balmer_continuum_unbroadened
+
+    sharp = np.asarray(balmer_continuum_unbroadened(wave_a, 2.0, 1.0, 15000.0))
+    np.testing.assert_allclose(sharp, expected_per_a, rtol=2.0e-4)
     balmer = np.asarray(
         _balmer_continuum_jax(
             wave_a,
@@ -224,8 +225,13 @@ def test_balmer_continuum_matches_grahsp_activatelines_static_reference():
             balmer_vel=3000.0,
         )
     )
-
-    np.testing.assert_allclose(balmer, expected_per_a, rtol=2.0e-12, atol=1.0e-15)
+    # Far from the edge, a 3000 km/s sigma changes the smooth shape by < 0.3%.
+    np.testing.assert_allclose(balmer, expected_per_a, rtol=3.0e-3)
+    # The broadening conserves the flux.
+    fine = np.geomspace(300.0, 6000.0, 600000)
+    broad = np.asarray(_balmer_continuum_jax(fine, 2.0, 15000.0, 1.0, 3000.0))
+    sharp_fine = np.asarray(balmer_continuum_unbroadened(fine, 2.0, 1.0, 15000.0))
+    np.testing.assert_allclose(np.trapezoid(broad, fine), np.trapezoid(sharp_fine, fine), rtol=2.0e-4)
 
 
 def test_grahsp_agn_component_parameters_retain_finite_gradients():

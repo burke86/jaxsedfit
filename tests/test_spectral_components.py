@@ -353,6 +353,9 @@ def test_joint_feii_balmer_sites_advertise_nuts_standardization_only():
         "spectral_balmer_norm",
         "spectral_balmer_tau",
         "spectral_balmer_vel",
+        # Without lines the series is tied to the Balmer continuum; its scale
+        # is sampled whenever the Balmer continuum is.
+        "spectral_balmer_series_scale",
     }
     advertised = {
         name
