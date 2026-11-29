@@ -189,7 +189,7 @@ def balmer_continuum_unbroadened(wave, norm, tau, te=BALMER_CONTINUUM_TE_K):
     h_c_per_k_b = 1.439e8  # Angstrom K, the GRAHSP value
     safe_wave = jnp.maximum(wave, 1.0)
     bb = safe_wave**-5 / jnp.expm1(jnp.clip(h_c_per_k_b / (te * safe_wave), 1.0e-9, 700.0))
-    bb_edge = BALMER_EDGE_A**-5 / np.expm1(h_c_per_k_b / (te * BALMER_EDGE_A))
+    bb_edge = BALMER_EDGE_A**-5 / jnp.expm1(h_c_per_k_b / (jnp.asarray(te, dtype=jnp.float64) * BALMER_EDGE_A))
     truncation = -jnp.expm1(-tau * (safe_wave / BALMER_EDGE_A) ** 3)
     truncation_edge = -jnp.expm1(-jnp.asarray(tau, dtype=jnp.float64))
     shape = bb / bb_edge * truncation / jnp.maximum(truncation_edge, 1.0e-30)

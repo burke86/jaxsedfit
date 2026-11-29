@@ -358,3 +358,18 @@ def test_photometric_model_with_balmer_series_is_finite_and_continuous_at_high_r
         fluxes[z] = np.asarray(tr["pred_fluxes"]["value"])
         assert np.all(np.isfinite(fluxes[z]))
     np.testing.assert_allclose(fluxes[2.4], fluxes[2.4005], rtol=2.0e-3)
+
+
+def test_continuum_and_series_trace_under_jit_with_traced_parameters():
+    """The standalone model passes the temperature as an array; every parameter may be traced."""
+    wave = np.linspace(3000.0, 4200.0, 500)
+
+    @jax.jit
+    def run(norm, tau, vel, te, scale):
+        amp, dmu, sig = continuum_tied_series_anchor(norm, vel)
+        return balmer_continuum(wave, norm, tau, vel, te=te) + render_balmer_series(
+            wave, amp, dmu, sig, scale, flux_density="flambda"
+        )
+
+    out = np.asarray(run(1.0, 1.0, 1300.0, jnp.asarray(15000.0), 1.2))
+    assert np.all(np.isfinite(out)) and np.max(out) > 0.0
