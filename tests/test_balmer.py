@@ -323,8 +323,7 @@ def test_series_is_benign_when_the_balmer_edge_is_outside_the_spectrum():
 
     params = {"spectral_balmer_norm": 0.3, "spectral_balmer_tau": 1.0, "spectral_balmer_vel": 1500.0, "spectral_balmer_series_scale": 1.0}
     value, out = total(params)
-    # Only FFT round-off reaches the pixels.
-    assert np.max(np.abs(np.asarray(out["balmer_series"]))) < 1.0e-12 * float(np.max(np.asarray(out["total"])))
+    assert np.all(np.asarray(out["balmer_series"]) == 0.0)
     assert np.isfinite(float(value))
     grads = jax.grad(lambda p: total(p)[0])(params)
     assert all(np.isfinite(float(g)) for g in grads.values())

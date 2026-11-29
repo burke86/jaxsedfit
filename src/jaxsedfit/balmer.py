@@ -323,6 +323,16 @@ def render_balmer_series(
         axis=0,
     )
     fine = jnp.fft.irfft(comb * kernel, n=_GRID_SIZE) / _GRID_STEP
+    # Keep only 5 sigma around the lines (the profile is below 4e-6 of its peak
+    # beyond), so FFT round-off never leaks elsewhere and the series is exactly
+    # linear in its amplitude. The support does not depend on the amplitude.
+    used = jnp.asarray(balmer_series_line_weights(flux_density, n_min) > 0)
+    line_ln = jnp.asarray(np.log(BALMER_SERIES_WAVE_A))
+    reach = 5.0 * jnp.sqrt(jnp.max(var)) + jnp.max(jnp.abs(dmu))
+    lo = jnp.min(jnp.where(used, line_ln, jnp.inf)) - reach
+    hi = jnp.max(jnp.where(used, line_ln, -jnp.inf)) + reach
+    grid_ln = jnp.asarray(_GRID_LN)
+    fine = jnp.where((grid_ln >= lo) & (grid_ln <= hi), fine, 0.0)
     return _to_output_grid(wave_rest, fine)
 
 
