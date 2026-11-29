@@ -178,6 +178,10 @@ class FilterSet:
 
 
 FEII_TEMPLATE_NAME = "jaxqsofit"
+# Built-in K-component Fe II basis (see FeIITemplate). The vendored file is a
+# placeholder until the DESI NMF basis is added.
+FEII_DESI_NMF_BASIS_NAME = "desi_nmf"
+FEII_BUILTIN_TEMPLATE_NAMES = (FEII_TEMPLATE_NAME, FEII_DESI_NMF_BASIS_NAME)
 _REMOVED_FEII_TEMPLATE_NAMES = ("BruhweilerVerner08",)
 
 
@@ -196,29 +200,88 @@ def _check_feii_template_name(name: str) -> None:
             "agn.feii_template.name to use it, or pass inline agn.feii_template wave/lumin arrays. "
             "Results saved with the old template need an earlier jaxsedfit release."
         )
-    if str(name) != FEII_TEMPLATE_NAME:
+    if str(name) not in FEII_BUILTIN_TEMPLATE_NAMES:
         raise ValueError(
             f"Unsupported Fe II template {name!r}. Provide inline agn.feii_template "
-            f"wave/lumin arrays or use the built-in {FEII_TEMPLATE_NAME!r} template."
+            f"wave/lumin (or wave/basis) arrays or use a built-in template: "
+            f"{', '.join(repr(n) for n in FEII_BUILTIN_TEMPLATE_NAMES)}."
         )
+
+
+def validate_feii_basis(wave, basis, mean_weights=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Check a K-component Fe II basis and return it as float arrays.
+
+    Parameters
+    ----------
+    wave : array_like
+        Rest-frame wavelengths, shape (n,), positive, finite and increasing.
+    basis : array_like
+        Basis spectra, shape (K, n), finite and nonnegative, each with some
+        positive flux.
+    mean_weights : array_like or None
+        Positive finite reference weights, shape (K,). None gives equal
+        weights.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``wave`` (n,), ``basis`` (K, n) and ``mean_weights`` (K,), with the
+        mean weights normalized to sum to one.
+    """
+    wave = np.asarray(wave, dtype=float)
+    basis = np.asarray(basis, dtype=float)
+    if wave.ndim != 1 or wave.size < 2 or not np.all(np.isfinite(wave)) or np.any(wave <= 0.0):
+        raise ValueError("Fe II basis wave must hold at least 2 positive finite wavelengths.")
+    if np.any(np.diff(wave) <= 0.0):
+        raise ValueError("Fe II basis wave must be strictly increasing.")
+    if basis.ndim != 2 or basis.shape[1] != wave.size or basis.shape[0] < 1:
+        raise ValueError(f"Fe II basis must have shape (K, {wave.size}) to match wave; got {basis.shape}.")
+    if not np.all(np.isfinite(basis)) or np.any(basis < 0.0):
+        raise ValueError("Fe II basis spectra must be finite and nonnegative.")
+    if np.any(np.max(basis, axis=1) <= 0.0):
+        raise ValueError("Every Fe II basis spectrum must have some positive flux.")
+    n_basis = basis.shape[0]
+    if mean_weights is None:
+        weights = np.full(n_basis, 1.0 / n_basis)
+    else:
+        weights = np.asarray(mean_weights, dtype=float)
+        if weights.shape != (n_basis,) or not np.all(np.isfinite(weights)) or np.any(weights <= 0.0):
+            raise ValueError(f"Fe II basis mean_weights must hold {n_basis} positive finite values.")
+        weights = weights / np.sum(weights)
+    return wave, basis, weights
 
 
 @dataclass
 class FeIITemplate:
     """Fe II template configuration or inline template data.
 
-    Without inline arrays, ``name`` must be ``"jaxqsofit"``: the jaxqsofit
-    (PyQSOFit) composite of the Vestergaard & Wilkes (2001), Salviander et
-    al. (2007) and Tsuzuki et al. (2006) UV template and the Boroson & Green
-    (1992) optical template. With inline ``wave``/``lumin`` arrays ``name`` is
-    only a label. ``wavelength_unit`` is required for inline ``wave`` values.
-    Supported values are ``angstrom``, ``nm``, and ``micron`` (plus common
-    aliases).
+    Without inline arrays, ``name`` selects a built-in template:
+
+    - ``"jaxqsofit"`` (the default): the jaxqsofit (PyQSOFit) composite of the
+      Vestergaard & Wilkes (2001), Salviander et al. (2007) and Tsuzuki et al.
+      (2006) UV template and the Boroson & Green (1992) optical template.
+    - ``"desi_nmf"``: a K-component Fe II basis loaded from
+      ``resources/templates/feii_desi_nmf.npz``. The file shipped now is a
+      PLACEHOLDER (the composite split into its UV and optical pieces plus one
+      smooth third component) until the DESI NMF basis is added.
+
+    With inline arrays ``name`` is only a label. Give either ``lumin`` (one
+    template, shape (n,)) or ``basis`` (K basis spectra, shape (K, n)) on the
+    rest-frame vacuum wavelength grid ``wave`` (increasing). Basis spectra are
+    nonnegative f_lambda shapes with an intrinsic width of about 900 km/s,
+    like the composite. ``mean_weights`` (K,) are the typical positive
+    weights of the basis spectra; they define the reference shape (the
+    summed basis at these weights, used for photometry-only fits and at zero
+    basis logits) and default to equal weights. ``wavelength_unit`` is
+    required for inline ``wave`` values. Supported values are ``angstrom``,
+    ``nm``, and ``micron`` (plus common aliases).
     """
     name: str = FEII_TEMPLATE_NAME
     wave: Sequence[float] | None = None
     lumin: Sequence[float] | None = None
     wavelength_unit: str | None = None
+    basis: Sequence[Sequence[float]] | None = None
+    mean_weights: Sequence[float] | None = None
 
 
 @dataclass
@@ -476,8 +539,16 @@ class AGNConfig:
                 if wave.ndim != 1 or wave.size < min_size or not np.all(np.isfinite(wave)) or np.any(wave <= 0.0):
                     raise ValueError(f"agn.{label}.wave must contain at least {min_size} positive finite wavelength value(s).")
             if label == "feii_template" and template.wave is not None:
-                if template.lumin is None or len(template.lumin) != len(template.wave):
+                if template.basis is not None:
+                    if template.lumin is not None:
+                        raise ValueError("Give agn.feii_template.lumin or agn.feii_template.basis, not both.")
+                    validate_feii_basis(template.wave, template.basis, template.mean_weights)
+                elif template.lumin is None or len(template.lumin) != len(template.wave):
                     raise ValueError("agn.feii_template.lumin must match feii_template.wave.")
+            if label == "feii_template" and template.wave is None and (
+                template.basis is not None or template.mean_weights is not None
+            ):
+                raise ValueError("agn.feii_template.basis and mean_weights need inline wave values.")
             if label == "emission_line_template" and template.wave is not None:
                 for field_name in ("lumin_blagn", "lumin_sy2", "lumin_liner"):
                     values = getattr(template, field_name)

@@ -28,6 +28,7 @@ from dustmaps.sfd import SFDQuery
 import extinction
 
 from .config import (
+    FEII_DESI_NMF_BASIS_NAME,
     FEII_TEMPLATE_NAME,
     EmissionLineTemplate,
     FeIITemplate,
@@ -35,6 +36,7 @@ from .config import (
     FitConfig,
     PhotometryData,
     _check_feii_template_name,
+    validate_feii_basis,
 )
 from .filters import (
     _package_resource_path,
@@ -133,6 +135,11 @@ class LoadedTemplates:
     dl07_qpah_grid: np.ndarray
     dl07_single_u: np.ndarray
     dl07_powerlaw: np.ndarray
+    # K-component Fe II basis on ``feii_wave``, shape (K, n), scaled so that
+    # ``feii_lumin`` is the basis summed at ``feii_mean_weights``. None for a
+    # single Fe II template (the default composite or inline ``lumin``).
+    feii_basis: np.ndarray | None = None
+    feii_mean_weights: np.ndarray | None = None
 
 
 @dataclass
@@ -388,6 +395,7 @@ FEII_OPTICAL_BAND_A = (4434.0, 4684.0)
 FEII_OPTICAL_BAND_MEAN = 0.274125
 _FEII_OPTICAL_PIECE_RANGE_A = (3686.0, 7484.0)
 _VENDORED_FEII_CACHE: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+_VENDORED_FEII_BASIS_CACHE: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 _DALE2014_CACHE: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 # Keyed by the rest-frame grid, which differs for every spectrum (about 35 MB per
 # entry), so only the most recently used grids are kept (dicts keep insertion order).
@@ -951,6 +959,8 @@ def _load_templates(cfg: FitConfig) -> LoadedTemplates:
         em.wavelength_unit,
         _array_content_key(feii.wave),
         _array_content_key(feii.lumin),
+        _array_content_key(feii.basis),
+        _array_content_key(feii.mean_weights),
         _array_content_key(em.wave),
         _array_content_key(em.lumin_blagn),
         _array_content_key(em.lumin_sy2),
@@ -1001,9 +1011,18 @@ def _load_templates(cfg: FitConfig) -> LoadedTemplates:
         return loaded
     # Resolve the Fe II and emission-line templates independently, so an inline
     # template for one is never silently replaced by the vendored default.
-    if feii.wave is not None:
+    feii_basis = None
+    feii_mean_weights = None
+    if feii.wave is not None and feii.basis is not None:
+        feii_wave = _inline_wavelengths_to_angstrom(feii.wave, feii.wavelength_unit, "agn.feii_template")
+        feii_wave, feii_basis, feii_mean_weights = _normalize_feii_basis(feii_wave, feii.basis, feii.mean_weights)
+        feii_lumin = feii_mean_weights @ feii_basis
+    elif feii.wave is not None:
         feii_wave = _inline_wavelengths_to_angstrom(feii.wave, feii.wavelength_unit, "agn.feii_template")
         feii_lumin = np.asarray(feii.lumin, dtype=float)
+    elif str(feii.name) == FEII_DESI_NMF_BASIS_NAME:
+        feii_wave, feii_basis, feii_mean_weights = _load_vendored_feii_basis(feii.name)
+        feii_lumin = feii_mean_weights @ feii_basis
     else:
         _check_feii_template_name(feii.name)
         feii_wave, feii_lumin = _load_vendored_feii_template()
@@ -1043,9 +1062,88 @@ def _load_templates(cfg: FitConfig) -> LoadedTemplates:
         dl07_qpah_grid=dl07_qpah_grid,
         dl07_single_u=dl07_single_u,
         dl07_powerlaw=dl07_powerlaw,
+        feii_basis=feii_basis,
+        feii_mean_weights=feii_mean_weights,
     )
     _TEMPLATE_CACHE[cache_key] = loaded
     return loaded
+
+
+def _feii_band_mean(wave: np.ndarray, flux: np.ndarray) -> float:
+    """Mean of an Fe II spectrum over FEII_OPTICAL_BAND_A (linear interpolation).
+
+    Parameters
+    ----------
+    wave : numpy.ndarray
+        Rest-frame wavelengths in Angstrom (increasing).
+    flux : numpy.ndarray
+        Fe II f_lambda on ``wave``.
+    """
+    lo, hi = FEII_OPTICAL_BAND_A
+    band = np.union1d(wave[(wave > lo) & (wave < hi)], [lo, hi])
+    return float(np.trapezoid(np.interp(band, wave, flux), band) / (hi - lo))
+
+
+def _normalize_feii_basis(
+    wave, basis, mean_weights=None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Validate a K-component Fe II basis and scale it like the composite.
+
+    All basis spectra are multiplied by one common factor so that the basis
+    summed at the mean weights (normalized to sum to one) has the mean
+    FEII_OPTICAL_BAND_MEAN over FEII_OPTICAL_BAND_A. ``feii_norm`` then keeps
+    its optical meaning at the reference shape, as for the composite.
+
+    Parameters
+    ----------
+    wave : array_like
+        Rest-frame vacuum wavelengths in Angstrom, shape (n,), increasing.
+    basis : array_like
+        Nonnegative f_lambda basis spectra, shape (K, n).
+    mean_weights : array_like or None
+        Positive reference weights, shape (K,); None gives equal weights.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        Wavelengths (n,), scaled basis (K, n) and mean weights summing to one (K,).
+    """
+    wave, basis, mean_weights = validate_feii_basis(wave, basis, mean_weights)
+    band_mean = _feii_band_mean(wave, mean_weights @ basis)
+    if not np.isfinite(band_mean) or band_mean <= 0.0:
+        lo, hi = FEII_OPTICAL_BAND_A
+        raise ValueError(
+            f"The Fe II basis at its mean weights has no flux over {lo:g}-{hi:g} A, "
+            "so it cannot be normalized like the built-in template."
+        )
+    return wave, basis * (FEII_OPTICAL_BAND_MEAN / band_mean), mean_weights
+
+
+def _load_vendored_feii_basis(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Load a built-in K-component Fe II basis from its vendored npz file.
+
+    ``feii_<name>.npz`` holds ``wave`` (rest-frame vacuum Angstrom, increasing),
+    ``basis`` (K, n), ``mean_weights`` (K,) and provenance strings. The basis
+    is scaled by :func:`_normalize_feii_basis`.
+
+    Parameters
+    ----------
+    name : str
+        Built-in basis name, for example ``"desi_nmf"``.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        Wavelengths (n,), scaled basis (K, n) and mean weights summing to one (K,).
+    """
+    cache_key = f"feii-basis::{name}"
+    cached = _VENDORED_FEII_BASIS_CACHE.get(cache_key)
+    if cached is None:
+        path = _package_resource_path(f"resources/templates/feii_{name}.npz")
+        with np.load(path, allow_pickle=False) as data:
+            cached = _normalize_feii_basis(data["wave"], data["basis"], data["mean_weights"])
+        _VENDORED_FEII_BASIS_CACHE[cache_key] = cached
+    return tuple(array.copy() for array in cached)
 
 
 def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:

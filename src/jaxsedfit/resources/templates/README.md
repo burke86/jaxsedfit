@@ -43,3 +43,15 @@ The `dale2014/` subdirectory has its own provenance note.
     [GPL-3.0.txt](../../../../LICENSES/GPL-3.0.txt); notice in
     [THIRD_PARTY_NOTICES.md](../../../../LICENSES/THIRD_PARTY_NOTICES.md).
     CeCILL v2 (Article 5.3.4) allows combination with GPL code.
+
+## Fe II basis placeholder
+
+- `feii_desi_nmf.npz`
+  **PLACEHOLDER** for the DESI NMF Fe II basis (`FeIITemplate(name="desi_nmf")`).
+  It holds `wave` (rest-frame vacuum A), `basis` (3 x n), `mean_weights`
+  (1, 1, 0.25) and provenance strings (`status` is `"PLACEHOLDER"`). The three
+  components are the jaxqsofit composite above blueward of 3600 A, the
+  composite redward of 3600 A, and the composite broadened to a FWHM of
+  10000 km/s. Written by `tools/make_placeholder_feii_basis.py`; derived
+  from the files above, so the same licenses apply. Replace it with the real
+  basis.
