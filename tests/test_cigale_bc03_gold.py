@@ -51,6 +51,10 @@ def _ssp(gold, stride, with_table=True):
 def _context(monkeypatch, ssp, name):
     monkeypatch.setattr(preload, "_load_ssp_templates", lambda fn: ssp)
     monkeypatch.setattr(preload, "_SSP_DATA_CACHE", {})
+    # The host-basis cache key holds the SSP flux array's memory address, and each test
+    # builds a new array that can reuse a freed array's address. Without this reset a test
+    # can get the basis (and surviving-mass table) of an earlier test.
+    monkeypatch.setattr(preload, "_HOST_BASIS_CACHE", {})
     filters = FilterSet(curves=[FilterCurve(name="f1", wave=[3000.0, 4000.0, 5000.0], transmission=[0.0, 1.0, 0.0])])
     cfg = simulation_config(
         ["f1"],
