@@ -41,7 +41,14 @@ class LineTies(NamedTuple):
     amplitude: int = 0
 
 
-BROAD_LINE_WIDTH = LineWidthPrior(initial=5e-3, minimum=0.004, maximum=0.05)
+# Upper bound of one broad Gaussian component: FWHM 20,000 km/s (sigma in ln wavelength). Real
+# very broad components of broad lines reach about 10,000-20,000 km/s; wider components (the
+# old bound was 0.05, FWHM 35,300 km/s) act as a smooth continuum under and between the lines
+# (for example between H-delta and H-gamma) and trade flux with the power law and the Balmer
+# continuum.
+BROAD_COMPONENT_FWHM_MAX_KMS = 20000.0
+BROAD_COMPONENT_SIGMA_LN_MAX = BROAD_COMPONENT_FWHM_MAX_KMS / (2.0 * (2.0 * np.log(2.0)) ** 0.5) / 299792.458
+BROAD_LINE_WIDTH = LineWidthPrior(initial=5e-3, minimum=0.004, maximum=BROAD_COMPONENT_SIGMA_LN_MAX)
 NARROW_LINE_WIDTH = LineWidthPrior(initial=1e-3, minimum=2.3e-4, maximum=0.00169)
 RELAXED_NARROW_LINE_WIDTH = LineWidthPrior(
     initial=1e-3, minimum=5e-4, maximum=NARROW_LINE_WIDTH.maximum
@@ -52,7 +59,7 @@ UV_NARROW_LINE_WIDTH = LineWidthPrior(
 OIII_WING_LINE_WIDTH = LineWidthPrior(
     initial=3e-3, minimum=NARROW_LINE_WIDTH.minimum, maximum=0.004
 )
-UV_BROAD_LINE_WIDTH = LineWidthPrior(initial=5e-3, minimum=0.002, maximum=0.05)
+UV_BROAD_LINE_WIDTH = LineWidthPrior(initial=5e-3, minimum=0.002, maximum=BROAD_COMPONENT_SIGMA_LN_MAX)
 CIII_BROAD_LINE_WIDTH = LineWidthPrior(
     initial=UV_BROAD_LINE_WIDTH.initial,
     minimum=0.003,

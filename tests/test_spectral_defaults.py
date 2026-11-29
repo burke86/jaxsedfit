@@ -703,3 +703,15 @@ def test_combined_optional_config_preserves_oi_doublet_ratio():
         / (by_name["OI6363"]["fvalue"] * by_name["OI6363"]["lambda"]),
         3.05,
     )
+
+
+def test_broad_components_are_capped_at_fwhm_20000_kms():
+    """Broad Gaussian components cannot exceed FWHM 20,000 km/s, so they cannot act as a smooth continuum."""
+    from jaxsedfit.spectral import defaults as D
+
+    fwhm_max = D.BROAD_LINE_WIDTH.maximum * 2.0 * np.sqrt(2.0 * np.log(2.0)) * 299792.458
+    assert fwhm_max == pytest.approx(20000.0, rel=1e-9)
+    for prior in (D.BROAD_LINE_WIDTH, D.UV_BROAD_LINE_WIDTH, D.CIV_BROAD_LINE_WIDTH, D.CIII_BROAD_LINE_WIDTH,
+                  D.LYA_BROAD_LINE_WIDTH):
+        assert prior.maximum == pytest.approx(D.BROAD_COMPONENT_SIGMA_LN_MAX)
+        assert prior.minimum < prior.initial < prior.maximum
