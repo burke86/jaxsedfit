@@ -308,13 +308,9 @@ DEFAULT_LINE_PRIOR_ROWS: List[Dict[str, Any]] = [
     _line(1549.06, 'CIV', 'CIV_br', CIV_BROAD_LINE_WIDTH, UV_BROAD_MAX_LOG_SHIFT, 0.05, ngauss=3),
     _line(1549.06, 'CIV', 'CIV_na', RELAXED_UV_NARROW_LINE_WIDTH, NARROW_MAX_LOG_SHIFT, 0.002, ties=LineTies(velocity=1, width=1)),
     _line(1663.48, 'CIV', 'OIII1663', RELAXED_UV_NARROW_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.002, ties=LineTies(velocity=1, width=1)),
-    # Broad He II and broad O III] have separate kinematics: broad He II follows the high-ionization
-    # lines (often blueshifted and broad, like C IV); O III] is an intermediate-width intercombination line.
-    _line(1663.48, 'CIV', 'OIII1663_br', UV_SEMIBROAD_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.01, ties=LineTies(velocity=2, width=2)),
+    _line(1663.48, 'CIV', 'OIII1663_br', UV_SEMIBROAD_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.002, ties=LineTies(velocity=2, width=2)),
     _line(1640.42, 'CIV', 'HeII1640', RELAXED_UV_NARROW_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.002, ties=LineTies(velocity=1, width=1)),
-    _line(1640.42, 'CIV', 'HeII1640_br', UV_SEMIBROAD_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.01, ties=LineTies(velocity=3, width=3)),
-    # Al II 1671: a permitted broad UV line between O III] 1663 and N IV] 1718.
-    _line(1670.79, 'CIV', 'AlII1671_br', UV_SEMIBROAD_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.005, ties=LineTies(velocity=4, width=4)),
+    _line(1640.42, 'CIV', 'HeII1640_br', UV_SEMIBROAD_LINE_WIDTH, RED_ELG_MAX_LOG_SHIFT, 0.002, ties=LineTies(velocity=2, width=2)),
     # SiIV complex
     _line(1402.06, 'SiIV', 'SiIV_OIV1_br', UV_BROAD_LINE_WIDTH, UV_BROAD_MAX_LOG_SHIFT, 0.05, ties=LineTies(velocity=1, width=1)),
     _line(1396.76, 'SiIV', 'SiIV_OIV2_br', UV_BROAD_LINE_WIDTH, UV_BROAD_MAX_LOG_SHIFT, 0.05, ties=LineTies(velocity=1, width=1)),
