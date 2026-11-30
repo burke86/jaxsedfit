@@ -95,6 +95,74 @@ template, ``BruhweilerVerner08`` (Bruhweiler & Verner 2008, from GRAHSP), was
 removed: naming it raises an error, and results saved with it need an earlier
 jaxsedfit release.
 
+Fe II basis
+~~~~~~~~~~~
+
+Instead of one template, ``agn.feii_template`` can hold a K-component Fe II
+basis: K nonnegative f\ :sub:`λ` spectra on one rest-frame vacuum wavelength
+grid (increasing), each with an intrinsic width of about 900 km/s like the
+composite, plus optional ``mean_weights`` (K positive values, equal by
+default). Give it inline, with ``wave``, ``basis`` (shape (K, n)) and
+``wavelength_unit``, or by name:
+
+.. code-block:: python
+
+   cfg.agn.feii_template = FeIITemplate(name="desi_nmf")
+   cfg.agn.feii_template = FeIITemplate(
+       name="mine", wave=wave, basis=basis, mean_weights=weights, wavelength_unit="angstrom"
+   )
+
+``name="desi_nmf"`` loads ``resources/templates/feii_desi_nmf.npz``, the DESI
+Fe II basis: K spectra learned (masked NMF) from Kurucz line-model fits of DESI
+quasar spectra, in which the metal blend (Fe II, Fe III, Ti II and Cr II) is one
+"Fe II" component. No template enters the basis, so the Fe II is zero outside
+its learned rest range (key ``learned_range``). **The file shipped now is
+preliminary** (K = 4, trained on all redshift slices, learned range
+1306-7721 Å). Use it over about 2000-4000 Å rest. Its optical Fe II
+(4400-5500 Å) is weaker than the composite's, and it has spurious peaks below
+about 1600 Å. A later training round will replace it.
+
+**Deprecated: the single-template Fe II model.** Fitting with the composite
+(``name="jaxqsofit"``, still the default) or with an inline single ``lumin``
+template raises a ``DeprecationWarning``; so does the standalone model when it is
+given the composite's ``fe_uv_*`` / ``fe_op_*`` arrays without a basis. The
+default will switch to ``"desi_nmf"`` and the single-template path will be
+removed.
+
+The mean weights are normalized to sum to one. The reference shape is the basis
+summed at the mean weights, and one common factor scales all basis spectra so
+the reference shape has the mean 0.274125 over 4434–4684 Å, as the composite
+does. The Fe II amplitude (``feii_norm``, ``spectral_feii_norm``) keeps its
+prior and its meaning at the reference shape.
+
+- **Spectrum-only and joint fits.** In place of the optical-to-UV ratio,
+  K − 1 logits ``spectral_feii_basis_logit`` (one vector site, each logit
+  Normal(0, 1)) set the basis weights
+  :math:`w = {\rm softmax}(\ln m + [\ell_1, \ldots, \ell_{K-1}, 0])`, where
+  :math:`m` are the mean weights. The weights are positive, sum to one and equal
+  the mean weights at zero logits; they are recorded as
+  ``spectral_feii_basis_weights``. The weighted sum of the basis is broadened and
+  shifted like a single template, with the shared ``spectral_feii_fwhm`` and
+  ``spectral_feii_shift``. Photometric bands in joint fits get the Fe II
+  rendered from the same fitted weights, so photometry and spectrum agree.
+- **Photometry-only fits.** Band fluxes cannot constrain the Fe II shape, so
+  the SED-scale Fe II uses the reference shape (the mean weights). No logits
+  and no ``log_feii_op_over_uv`` are sampled.
+- **Standalone spectral model** (:func:`jaxsedfit.spectral.model.qso_fsps_joint_model`,
+  used by jaxqsofit). Pass ``fe_basis_wave``, ``fe_basis_flux`` and
+  ``fe_basis_mean_weights``. The amplitude is ``Fe_norm`` (the prior of
+  ``Fe_uv_norm``) and the logits are ``Fe_basis_logit``, with weights
+  ``Fe_basis_weights``; ``Fe_FWHM`` and ``Fe_shift`` are shared. The Fe II
+  blueward and redward of 3600 Å is reported as the UV and optical Fe II
+  models. ``reconstruct_posterior_components`` takes the same three
+  arguments.
+
+The composite with its free optical-to-UV ratio is itself a 2-component basis
+(UV piece and optical piece). With the default composite, every path keeps its
+earlier sample sites, log density and deterministic sites exactly;
+``benchmarks/feii_composite_regression.py`` checks that against another
+checkout.
+
 Accretion disk and torus
 ------------------------
 

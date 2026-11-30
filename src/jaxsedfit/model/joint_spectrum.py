@@ -286,6 +286,7 @@ def _evaluate_spectral_components(
     pixel_padding=None,
     line_amp_groups=None,
     variability_factors=None,
+    feii_basis_mean_weights=None,
 ):
     """Evaluate the built-in detailed spectral components.
 
@@ -304,7 +305,8 @@ def _evaluate_spectral_components(
     rest_wave : jax.Array
         Native Fe II template rest-frame wavelengths in Angstrom.
     feii_template_flux : jax.Array
-        Native Fe II template luminosity on ``rest_wave``.
+        Native Fe II template luminosity on ``rest_wave``, shape (n,), or a
+        K-component Fe II basis, shape (K, n).
     line_coverage_rest : tuple[float, float] or None
         Rest-frame wavelength range (Angstrom) covered by spectra, or None.
     fixed_narrow_fwhm_kms : float or None
@@ -335,6 +337,9 @@ def _evaluate_spectral_components(
     variability_factors : dict, optional
         Per-pixel AGN variability factors on the broad lines, Fe II and Balmer
         continuum (keys ``line_broad``, ``feii``, ``balmer``).
+    feii_basis_mean_weights : array_like, optional
+        Reference weights of the Fe II basis, shape (K,), when
+        ``feii_template_flux`` is a basis.
     """
     try:
         from ..spectral.api import SpectralComponentConfig, evaluate_joint_spectral_components
@@ -375,6 +380,7 @@ def _evaluate_spectral_components(
         feii_fwhm_kms_max=FEII_FWHM_KMS_MAX,
         feii_shift_max=FEII_SHIFT_MAX,
         feii_fnu_pivot_rest=4575.0,
+        feii_basis_mean_weights=feii_basis_mean_weights,
         balmer_velocity_kms_default=DEFAULT_BALMER_VEL_KMS,
         balmer_velocity_kms_max=BALMER_VEL_KMS_MAX,
         broadening_convolution=spectral_cfg.broadening_convolution,

@@ -169,7 +169,14 @@ def evaluate_photometric_state(
     obs_wave = context.obs_wave_jax
     feii_template_on_rest = context.feii_template_on_rest_jax
     feii_template_wave_native = _np_to_jnp(context.templates.feii_wave)
-    feii_template_flux_native = _np_to_jnp(context.templates.feii_lumin)
+    # A K-component Fe II basis (K, n) replaces the single template in the
+    # spectral components; the rest-grid template stays the basis summed at
+    # its mean weights (photometry alone cannot constrain the Fe II shape).
+    feii_basis_native = getattr(context.templates, "feii_basis", None)
+    feii_basis_mean_weights = getattr(context.templates, "feii_mean_weights", None)
+    feii_template_flux_native = _np_to_jnp(
+        context.templates.feii_lumin if feii_basis_native is None else feii_basis_native
+    )
     line_wave = _np_to_jnp(context.templates.line_wave)
     line_blagn = _np_to_jnp(context.templates.line_blagn)
     line_sy2 = _np_to_jnp(context.templates.line_sy2)
@@ -593,15 +600,19 @@ def evaluate_photometric_state(
                 default_log_distribution=dist.Uniform(np.log(0.63), np.log(31.6)),
             )
             l_feii = feii_norm * l_broadlines
-            # Free optical-to-UV Fe II ratio. The template fixes that ratio, but
-            # optical Fe II strength varies much more between quasars than UV
-            # Fe II. The optical piece (redward of FEII_UV_OPTICAL_SPLIT_A) is
-            # scaled by exp(log_feii_op_over_uv) before broadening, so width
-            # and shift stay shared.
-            log_feii_op_over_uv = _sample_prior(prior_config, "log_feii_op_over_uv", dist.Normal(0.0, 1.0))
-            feii_template_on_rest = feii_template_on_rest * jnp.where(
-                rest_wave >= FEII_UV_OPTICAL_SPLIT_A, jnp.exp(log_feii_op_over_uv), 1.0
-            )
+            if feii_basis_native is None:
+                # Free optical-to-UV Fe II ratio. The template fixes that ratio, but
+                # optical Fe II strength varies much more between quasars than UV
+                # Fe II. The optical piece (redward of FEII_UV_OPTICAL_SPLIT_A) is
+                # scaled by exp(log_feii_op_over_uv) before broadening, so width
+                # and shift stay shared.
+                log_feii_op_over_uv = _sample_prior(prior_config, "log_feii_op_over_uv", dist.Normal(0.0, 1.0))
+                feii_template_on_rest = feii_template_on_rest * jnp.where(
+                    rest_wave >= FEII_UV_OPTICAL_SPLIT_A, jnp.exp(log_feii_op_over_uv), 1.0
+                )
+            # With a K-component basis, feii_template_on_rest is the basis summed
+            # at its mean weights. Band fluxes cannot constrain the Fe II shape,
+            # so no basis logits are sampled here.
             if cfg.agn.fit_feii_broadening:
                 feii_fwhm = _sample_positive_distribution(
                     prior_config,
@@ -1384,6 +1395,7 @@ def evaluate_photometric_state(
                 pixel_padding=context.spec_padding if context.spec_padding.size else None,
                 line_amp_groups=context.spec_line_amp_groups if context.spec_line_amp_groups.size else None,
                 variability_factors=spec_feature_variability_factors,
+                feii_basis_mean_weights=feii_basis_mean_weights,
             )
             spectral_cfg = cfg.agn
             if host_capture_enabled and bool(

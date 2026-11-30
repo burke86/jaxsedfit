@@ -40,7 +40,9 @@ from .model import (
     _np_to_jnp,
     _positive_multiplicative_calibration,
     _sample_tied_line_groups,
+    feii_basis_weights,
     feii_optical_scale,
+    mix_feii_basis,
     _split_many_gauss_lnlam,
     build_tied_line_meta_from_linelist,
     tied_line_coverage_mask,
@@ -89,7 +91,12 @@ class SpectralComponentConfig:
     :mod:`jaxsedfit.balmer`) is added to the Balmer component, tied to
     the fitted broad H-beta profile with one scale factor
     (``balmer_series_scale``); without broad H-beta the series is tied to the
-    continuum at the edge instead. These Normal/LogNormal sample sites advertise
+    continuum at the edge instead. With a K-component Fe II basis
+    (``feii_template_flux`` of shape (K, n)), the optical-to-UV ratio is
+    replaced by K - 1 basis logits (``feii_basis_logit``, Normal(0, 1)); the
+    basis weights are ``softmax(log(feii_basis_mean_weights) + [logits, 0])``
+    and the mixed basis is broadened and shifted like a single template. These
+    Normal/LogNormal sample sites advertise
     optional exact standard-Normal NUTS coordinates. Runners that do not
     enable that reparameterization keep the original physical sites and
     standalone behavior unchanged.
@@ -135,6 +142,9 @@ class SpectralComponentConfig:
     balmer_velocity_kms_max: float = BALMER_VEL_KMS_MAX
     broadening_convolution: str = "fft"
     feii_fnu_pivot_rest: float | None = None
+    # Reference weights of a K-component Fe II basis, shape (K,); None gives
+    # equal weights. Unused for a single Fe II template.
+    feii_basis_mean_weights: Sequence[float] | None = None
     balmer_fnu_pivot_rest: float | None = 3000.0
     custom_components: Sequence[CustomComponentSpec] = ()
     custom_line_components: Sequence[CustomLineComponentSpec] = ()
@@ -145,6 +155,12 @@ class SpectralComponentConfig:
         if method not in {"fft", "direct"}:
             raise ValueError("SpectralComponentConfig.broadening_convolution must be 'fft' or 'direct'.")
         object.__setattr__(self, "broadening_convolution", method)
+        if self.feii_basis_mean_weights is not None:
+            object.__setattr__(
+                self,
+                "feii_basis_mean_weights",
+                tuple(float(value) for value in np.asarray(self.feii_basis_mean_weights, dtype=float).reshape(-1)),
+            )
         unified_continuum, unified_lines = split_spectral_components(self.components)
         object.__setattr__(
             self,
@@ -164,6 +180,24 @@ class SpectralComponentConfig:
             raise ValueError(
                 f"Custom continuum and line component names must be unique: {sorted(duplicate_names)}"
             )
+
+
+def _is_feii_basis(feii_template_flux) -> bool:
+    """Whether the Fe II template argument is a K-component basis, shape (K, n)."""
+    return feii_template_flux is not None and np.ndim(feii_template_flux) == 2
+
+
+def _feii_basis_mean_weights(cfg, n_basis: int):
+    """Reference weights of an Fe II basis with ``n_basis`` spectra (equal if unset)."""
+    if cfg.feii_basis_mean_weights is None:
+        return jnp.full((n_basis,), 1.0 / n_basis, dtype=jnp.float64)
+    weights = jnp.asarray(cfg.feii_basis_mean_weights, dtype=jnp.float64)
+    if weights.shape != (n_basis,):
+        raise ValueError(
+            f"SpectralComponentConfig.feii_basis_mean_weights has {weights.size} values "
+            f"but the Fe II basis has {n_basis} spectra."
+        )
+    return weights
 
 
 def _custom_wave(wave_obs, wave_rest, component):
@@ -820,9 +854,16 @@ def render_joint_feature_state(
         and "feii_norm" in state
     ):
         render_template_wave = jnp.asarray(feii_template_wave_rest, dtype=jnp.float64)
-        render_template_flux = jnp.asarray(feii_template_flux, dtype=jnp.float64) * feii_optical_scale(
-            render_template_wave, state.get("feii_log_op_over_uv", 0.0)
-        )
+        if _is_feii_basis(feii_template_flux):
+            basis = jnp.asarray(feii_template_flux, dtype=jnp.float64)
+            weights = state.get("feii_basis_weights")
+            if weights is None:
+                weights = _feii_basis_mean_weights(cfg, basis.shape[0])
+            render_template_flux = mix_feii_basis(basis, weights)
+        else:
+            render_template_flux = jnp.asarray(feii_template_flux, dtype=jnp.float64) * feii_optical_scale(
+                render_template_wave, state.get("feii_log_op_over_uv", 0.0)
+            )
         feii_flambda = _fe_template_component(
             wave_rest,
             render_template_wave,
@@ -937,7 +978,11 @@ def evaluate_joint_spectral_components(
     feii_template_wave_rest, feii_template_flux
         Rest-frame Fe II template sampled as an f_lambda-shaped relative
         spectrum. The evaluated Fe II component is converted to f_nu shape
-        before being added to the mJy continuum.
+        before being added to the mJy continuum. A 2D ``feii_template_flux``
+        of shape (K, n) is a K-component Fe II basis: K - 1 logits
+        (``<site_prefix>_feii_basis_logit``) set the basis weights in place of
+        the optical-to-UV ratio, with ``config.feii_basis_mean_weights`` as the
+        reference weights.
 
     config : SpectralComponentConfig or None
         Component configuration; None uses defaults.
@@ -1011,17 +1056,37 @@ def evaluate_joint_spectral_components(
             f"{site_prefix}_feii_shift",
             dist.TruncatedNormal(0.0, 0.01, low=-cfg.feii_shift_max, high=cfg.feii_shift_max),
         )
-        # Free optical-to-UV Fe II ratio. The UV piece keeps the template scale
-        # and the optical piece (redward of FEII_UV_OPTICAL_SPLIT_A) is scaled by
-        # exp(feii_log_op_over_uv). Width and shift stay shared.
-        feii_log_op_over_uv = _sample_standardizable_feature_prior(
-            f"{site_prefix}_feii_log_op_over_uv",
-            dist.Normal(0.0, 1.0),
-        )
         sampled_template_wave = jnp.asarray(feii_template_wave_rest, dtype=jnp.float64)
-        sampled_template_flux = jnp.asarray(feii_template_flux, dtype=jnp.float64) * feii_optical_scale(
-            sampled_template_wave, feii_log_op_over_uv
-        )
+        feii_shape_state = {}
+        if _is_feii_basis(feii_template_flux):
+            # K-component basis: K - 1 free logits set the basis weights, which
+            # sum to one and equal the mean weights at zero logits. The mixed
+            # basis is broadened and shifted like a single template, so width
+            # and shift stay shared.
+            feii_basis = jnp.asarray(feii_template_flux, dtype=jnp.float64)
+            n_basis = int(feii_basis.shape[0])
+            if n_basis > 1:
+                feii_basis_logit = numpyro.sample(
+                    f"{site_prefix}_feii_basis_logit",
+                    dist.Normal(0.0, 1.0).expand([n_basis - 1]).to_event(1),
+                )
+            else:
+                feii_basis_logit = jnp.zeros((0,), dtype=jnp.float64)
+            feii_weights = feii_basis_weights(feii_basis_logit, _feii_basis_mean_weights(cfg, n_basis))
+            sampled_template_flux = mix_feii_basis(feii_basis, feii_weights)
+            feii_shape_state = {"feii_basis_logit": feii_basis_logit, "feii_basis_weights": feii_weights}
+        else:
+            # Free optical-to-UV Fe II ratio. The UV piece keeps the template scale
+            # and the optical piece (redward of FEII_UV_OPTICAL_SPLIT_A) is scaled by
+            # exp(feii_log_op_over_uv). Width and shift stay shared.
+            feii_log_op_over_uv = _sample_standardizable_feature_prior(
+                f"{site_prefix}_feii_log_op_over_uv",
+                dist.Normal(0.0, 1.0),
+            )
+            sampled_template_flux = jnp.asarray(feii_template_flux, dtype=jnp.float64) * feii_optical_scale(
+                sampled_template_wave, feii_log_op_over_uv
+            )
+            feii_shape_state = {"feii_log_op_over_uv": feii_log_op_over_uv}
         # Fe II widths are FWHM; add the instrumental FWHM in quadrature.
         feii_flambda_shape = _broaden_per_instrument(
             lambda sigma_inst: _fe_template_component(
@@ -1174,6 +1239,8 @@ def evaluate_joint_spectral_components(
             continue
         numpyro.deterministic(f"{site_prefix}_{name}", value)
     numpyro.deterministic(f"{site_prefix}_feii_model", feii_model)
+    if cfg.use_feii and _is_feii_basis(feii_template_flux) and feii_template_wave_rest is not None:
+        numpyro.deterministic(f"{site_prefix}_feii_basis_weights", feii_shape_state["feii_basis_weights"])
     numpyro.deterministic(f"{site_prefix}_balmer_model", balmer_model)
     if balmer_series_state:
         numpyro.deterministic(f"{site_prefix}_balmer_series_model", balmer_series_model)
@@ -1185,7 +1252,7 @@ def evaluate_joint_spectral_components(
             feii_norm=feii_norm,
             feii_fwhm=feii_fwhm,
             feii_shift=feii_shift,
-            feii_log_op_over_uv=feii_log_op_over_uv,
+            **feii_shape_state,
         )
     if cfg.use_balmer_continuum:
         feature_state.update(balmer_norm=balmer_norm, balmer_tau=balmer_tau, balmer_vel=balmer_vel)
