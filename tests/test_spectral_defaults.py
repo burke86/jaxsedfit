@@ -77,6 +77,7 @@ REFERENCE_VACUUM_WAVELENGTHS = {
         "CIV_na": 1549.06,
         "OIII1663": 1663.48,
         "OIII1663_br": 1663.48,
+        "AlII1671_br": 1670.79,  # NIST Al II 3s2 1S - 3s3p 1P (vacuum 1670.7886)
         "HeII1640": 1640.42,
         "HeII1640_br": 1640.42,
         "SiIV_OIV1_br": 1402.06,
@@ -574,6 +575,7 @@ def test_default_line_table_contains_expanded_uv_complexes():
         "OIII1663",
         "HeII1640_br",
         "OIII1663_br",
+        "AlII1671_br",
         "SiIV_OIV1_br",
         "SiIV_OIV2_br",
         "CII1335",
