@@ -43,7 +43,7 @@ class _FakeSSPData:
 
 
 def _patch_ssp() -> None:
-    import jaxsedfit.preload as preload
+    import jaxsedfit.context.ssp as preload
 
     preload._load_ssp_templates = lambda fn: _FakeSSPData()
     preload._SSP_DATA_CACHE.clear()
@@ -131,7 +131,7 @@ def build_config(setup: str, feii_template=None):
 
 def build_context(setup: str, feii_template=None):
     """Model context for one setup (fake SSP library)."""
-    from jaxsedfit.preload import build_model_context
+    from jaxsedfit.context.build import build_model_context
 
     _patch_ssp()
     return build_model_context(build_config(setup, feii_template))
@@ -152,15 +152,15 @@ def evaluate(context, rng_seed: int) -> dict[str, np.ndarray]:
     dict[str, numpy.ndarray]
         ``log_density`` plus ``sample:<site>`` and ``deterministic:<site>`` arrays.
     """
-    from jaxsedfit.model import grahsp_photometric_model
+    from jaxsedfit.model.sed import grahsp_photometric_model
 
     return evaluate_model(lambda: grahsp_photometric_model(context, include_components=True), rng_seed)
 
 
 def composite_pieces():
     """UV and optical pieces of the default composite, split at FEII_UV_OPTICAL_SPLIT_A."""
-    from jaxsedfit.preload import _load_vendored_feii_template
-    from jaxsedfit.spectral_model import FEII_UV_OPTICAL_SPLIT_A
+    from jaxsedfit.context.templates import _load_vendored_feii_template
+    from jaxsedfit.spectral.model import FEII_UV_OPTICAL_SPLIT_A
 
     wave, flux = _load_vendored_feii_template()
     uv = wave < FEII_UV_OPTICAL_SPLIT_A
@@ -176,7 +176,7 @@ def standalone_model(fe_kwargs=None):
         Fe II template keyword arguments; None uses the composite's UV and
         optical pieces.
     """
-    from jaxsedfit.spectral_model import FSPSTemplateGrid, qso_fsps_joint_model
+    from jaxsedfit.spectral.model import FSPSTemplateGrid, qso_fsps_joint_model
 
     wave = np.geomspace(2500.0, 6500.0, 400)
     flux = 10.0 * (wave / 4000.0) ** -1.5
@@ -219,7 +219,7 @@ def evaluate_model(model, rng_seed: int) -> dict[str, np.ndarray]:
 
 
 def record_standalone(arrays: dict) -> None:
-    from jaxsedfit.spectral_model import reconstruct_posterior_components
+    from jaxsedfit.spectral.model import reconstruct_posterior_components
 
     wave, model = standalone_model()
     draws = []

@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxsedfit.velocity import C_KMS, shift_and_broaden_lnlam
+from jaxsedfit.spectral.velocity import C_KMS, shift_and_broaden_lnlam
 
 
 jax.config.update("jax_enable_x64", True)
@@ -118,7 +118,7 @@ def test_fourier_velocity_operator_has_finite_smooth_parameter_gradients():
 
 
 def test_generic_fft_velocity_convolution_uses_smooth_operator():
-    from jaxsedfit.spectral_model import _convolve_velocity_space
+    from jaxsedfit.spectral.model import _convolve_velocity_space
 
     lnwave = jnp.linspace(np.log(3000.0), np.log(8000.0), 2048)
     signal = jnp.exp(-0.5 * ((lnwave - np.log(5200.0)) / 0.002) ** 2)
@@ -140,7 +140,7 @@ def test_generic_fft_velocity_convolution_uses_smooth_operator():
 
 
 def test_balmer_continuum_fft_edge_and_width_gradients_are_smooth():
-    from jaxsedfit.spectral_model import _balmer_continuum_jax
+    from jaxsedfit.spectral.model import _balmer_continuum_jax
 
     wave = jnp.linspace(2500.0, 4500.0, 3072)
     weights = jnp.cos(jnp.linspace(0.0, 3.0 * np.pi, wave.size))
@@ -176,10 +176,7 @@ def test_balmer_continuum_fft_edge_and_width_gradients_are_smooth():
 
 
 def test_joint_smooth_components_do_not_ring_on_global_sed_grid():
-    from jaxsedfit.spectroscopy import (
-        SpectralComponentConfig,
-        render_joint_feature_state,
-    )
+    from jaxsedfit.spectral.api import SpectralComponentConfig, render_joint_feature_state
 
     redshift = 0.3
     wave_obs = jnp.geomspace(100.0, 3.0e6, 512)
@@ -224,10 +221,8 @@ def test_joint_smooth_components_do_not_ring_on_global_sed_grid():
 
 
 def test_model_wrappers_share_the_fourier_operator():
-    from jaxsedfit.model import _shift_and_broaden_single_spectrum_lnlam as model_op
-    from jaxsedfit.spectral_model import (
-        _shift_and_broaden_single_spectrum_lnlam as spectral_op,
-    )
+    from jaxsedfit.model.agn import _shift_and_broaden_single_spectrum_lnlam as model_op
+    from jaxsedfit.spectral.model import _shift_and_broaden_single_spectrum_lnlam as spectral_op
 
     lnwave = jnp.linspace(np.log(3500.0), np.log(7500.0), 1024)
     spectrum = jnp.exp(-0.5 * ((lnwave - np.log(5100.0)) / 0.003) ** 2)

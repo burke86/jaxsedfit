@@ -24,14 +24,14 @@ from numpyro.infer.autoguide import AutoDelta
 from numpyro.infer.util import log_density
 
 from jaxsedfit.config import AGNConfig, FeIITemplate, validate_feii_basis
-from jaxsedfit.preload import (
+from jaxsedfit.context.build import build_model_context
+from jaxsedfit.context.templates import (
     FEII_OPTICAL_BAND_MEAN,
     _TEMPLATE_CACHE,
     _feii_band_mean,
     _load_templates,
-    build_model_context,
 )
-from jaxsedfit.spectral_model import (
+from jaxsedfit.spectral.model import (
     C_KMS,
     FEII_UV_OPTICAL_SPLIT_A,
     FSPSTemplateGrid,
@@ -41,7 +41,7 @@ from jaxsedfit.spectral_model import (
     qso_fsps_joint_model,
     reconstruct_posterior_components,
 )
-from jaxsedfit.spectroscopy import (
+from jaxsedfit.spectral.api import (
     SpectralComponentConfig,
     evaluate_joint_spectral_components,
     render_joint_feature_state,
@@ -153,7 +153,7 @@ def test_desi_basis_loads_is_learned_and_has_no_template_outside_its_range():
 
 
 def test_single_template_fe_ii_is_deprecated():
-    from jaxsedfit.preload import _TEMPLATE_CACHE
+    from jaxsedfit.context.templates import _TEMPLATE_CACHE
 
     _TEMPLATE_CACHE.clear()
     with pytest.warns(DeprecationWarning, match="desi_nmf"):

@@ -7,7 +7,7 @@ import numpy as np
 import numpyro.distributions as dist
 import pytest
 
-from jaxsedfit.benchmark import (
+from jaxsedfit.validation.chimera import (
     build_chimera_fit_config,
     chimera_data_dir,
     fit_quality_metadata,

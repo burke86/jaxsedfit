@@ -8,10 +8,10 @@ import pytest
 from numpyro.handlers import seed, substitute, trace
 from numpyro.infer.util import log_density
 
-from jaxsedfit.batched import BatchedContext, fit_batch
-from jaxsedfit.benchmark import build_chimera_fit_config
-from jaxsedfit.model import grahsp_photometric_model
-from jaxsedfit.preload import build_model_context
+from jaxsedfit.fitting.batched import BatchedContext, fit_batch
+from jaxsedfit.validation.chimera import build_chimera_fit_config
+from jaxsedfit.model.sed import grahsp_photometric_model
+from jaxsedfit.context.build import build_model_context
 
 SAMPLE = Path(__file__).resolve().parents[1] / "benchmarks" / "data" / "chimera_validation_sample.csv"
 
@@ -23,9 +23,9 @@ def _patch_ssp(monkeypatch):
         ssp_wave = np.geomspace(100.0, 1.0e6, 64)
         ssp_flux = np.ones((4, 5, 64))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._HOST_BASIS_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._HOST_BASIS_CACHE", {})
 
 
 def _chimera_configs(tmp_path, monkeypatch, n=3):
@@ -156,7 +156,7 @@ def _spectral_configs(tmp_path, monkeypatch, photometry=True, n=3):
 
 @pytest.mark.parametrize("photometry", [True, False], ids=["joint", "spectrum_only"])
 def test_batched_spectral_log_density_matches_per_object_model(tmp_path, monkeypatch, photometry):
-    from jaxsedfit.batched import _share_line_tables
+    from jaxsedfit.fitting.batched import _share_line_tables
 
     configs = _share_line_tables(_spectral_configs(tmp_path, monkeypatch, photometry), None)
     pad = [max(len(cfg.spectroscopy.wave_obs) for cfg in configs)]
@@ -184,7 +184,7 @@ def test_batched_spectral_log_density_matches_per_object_model(tmp_path, monkeyp
 
 
 def test_share_line_tables_groups_by_redshift_window(tmp_path, monkeypatch):
-    from jaxsedfit.batched import _share_line_tables
+    from jaxsedfit.fitting.batched import _share_line_tables
 
     configs = _spectral_configs(tmp_path, monkeypatch)
     z = [cfg.observation.redshift for cfg in configs]
@@ -202,8 +202,8 @@ def test_share_line_tables_groups_by_redshift_window(tmp_path, monkeypatch):
 
 
 def test_tied_line_coverage_mask_matches_coverage_table():
-    from jaxsedfit.spectroscopy import SpectralComponentConfig, build_joint_tied_line_meta
-    from jaxsedfit.spectral_model import tied_line_coverage_mask
+    from jaxsedfit.spectral.api import SpectralComponentConfig, build_joint_tied_line_meta
+    from jaxsedfit.spectral.model import tied_line_coverage_mask
 
     wide = build_joint_tied_line_meta(SpectralComponentConfig(line_coverage_rest=(1000.0, 9000.0)))
     for coverage in [(1200.0, 2000.0), (3500.0, 5200.0), (4700.0, 7000.0)]:
@@ -244,7 +244,7 @@ def test_fit_batch_fits_joint_spectra_without_agn_lines(tmp_path, monkeypatch):
 
 
 def test_qso_model_pixel_mask_ignores_padding():
-    from jaxsedfit.spectral_model import FSPSTemplateGrid, qso_fsps_joint_model
+    from jaxsedfit.spectral.model import FSPSTemplateGrid, qso_fsps_joint_model
 
     rng = np.random.default_rng(3)
     wave = np.geomspace(3000.0, 6000.0, 300)

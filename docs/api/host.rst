@@ -1,7 +1,7 @@
 Host Package
 ============
 
-.. currentmodule:: jaxsedfit.host
+.. currentmodule:: jaxsedfit.model.host
 
 .. autofunction:: build_host_basis_jax
 

@@ -1,33 +1,37 @@
-Preload Package
-===============
+Model Context
+=============
 
-.. currentmodule:: jaxsedfit.preload
+:mod:`jaxsedfit.context` builds everything the model needs once per object: SSP and template libraries
+(``ssp``, ``templates``, ``nebular``), filter projections (``bandpasses``, ``igm``),
+spectral coverage (``spectral_data``) and the :class:`ModelContext` itself (``build``).
+
+.. currentmodule:: jaxsedfit.context.build
 
 .. autoclass:: ModelContext
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. autoclass:: LoadedFilter
+.. autoclass:: jaxsedfit.context.bandpasses.LoadedFilter
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. autoclass:: LoadedTemplates
+.. autoclass:: jaxsedfit.context.templates.LoadedTemplates
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. autoclass:: SSPData
+.. autoclass:: jaxsedfit.context.ssp.SSPData
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. autoclass:: HostBasis
+.. autoclass:: jaxsedfit.context.ssp.HostBasis
    :members:
    :undoc-members:
    :show-inheritance:
 
 .. autofunction:: build_model_context
 
-.. autofunction:: load_cached_ssp_data
+.. autofunction:: jaxsedfit.context.ssp.load_cached_ssp_data

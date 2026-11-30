@@ -7,25 +7,21 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxsedfit.benchmark import (
+from jaxsedfit.validation.chimera import (
     CHIMERA_FILTER_NAMES,
     _build_chimera_filter_set,
     load_chimera_benchmark_dataset,
 )
-from jaxsedfit.filters import load_filter_curve, normalize_filter_curve
-from jaxsedfit.model import (
-    GRAHSP_BIATTENUATION_BREAK_A,
-    _analytic_delayed_age_weights,
-    _apply_biattenuation,
-    _project_filters,
-    _redshift_to_obs,
-)
-from jaxsedfit.preload import (
-    _lnu_lsun_per_hz_to_llambda_w_per_a_np,
+from jaxsedfit.data.filters import load_filter_curve, normalize_filter_curve
+from jaxsedfit.model.constants import GRAHSP_BIATTENUATION_BREAK_A
+from jaxsedfit.model.sfh import _analytic_delayed_age_weights
+from jaxsedfit.model.dust import _apply_biattenuation
+from jaxsedfit.model.photometry import _project_filters, _redshift_to_obs
+from jaxsedfit.context.ssp import _lnu_lsun_per_hz_to_llambda_w_per_a_np, _surviving_fraction_for_imf
+from jaxsedfit.context.bandpasses import (
     _pack_loaded_filters,
     _pack_loaded_filters_jax,
     _prepare_loaded_filter,
-    _surviving_fraction_for_imf,
 )
 
 

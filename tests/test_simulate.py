@@ -7,7 +7,7 @@ import numpyro.distributions as dist
 import pytest
 
 from jaxsedfit.config import AGNConfig, EmissionLineTemplate, FeIITemplate, FilterCurve, FilterSet, GalaxyConfig
-from jaxsedfit.model import _flat_lcdm_luminosity_distance_m_jax, _luminosity_distance_m_jax
+from jaxsedfit.model.cosmology import _flat_lcdm_luminosity_distance_m_jax, _luminosity_distance_m_jax
 from jaxsedfit.simulation import SimulationResult, simulate, simulation_config
 
 FILTERS = ["f1", "f2", "f3"]
@@ -21,8 +21,8 @@ def fake_ssp(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
 
 
 def _config(redshift_range=None, agn_prior=True):

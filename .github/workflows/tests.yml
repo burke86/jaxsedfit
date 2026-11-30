@@ -36,7 +36,9 @@ jobs:
   downstream-jaxqsofit:
     # Advisory: run jaxqsofit's unit tests against this jaxsedfit, so changes that
     # break jaxqsofit show up here instead of when jaxqsofit next bumps its pin.
-    # Intended behaviour changes need a companion jaxqsofit PR.
+    # Intended behaviour changes need a companion jaxqsofit PR. A jaxqsofit branch
+    # with the same name as this jaxsedfit branch is that companion, and is tested
+    # instead of jaxqsofit main.
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 40
@@ -47,10 +49,24 @@ jobs:
         with:
           path: jaxsedfit
 
-      - name: Check out jaxqsofit main
+      - name: Pick the jaxqsofit branch (companion branch if one exists, else main)
+        id: jaxqsofit-ref
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/burke86/jaxqsofit.git "refs/heads/${BRANCH}" > /dev/null; then
+            ref="${BRANCH}"
+          else
+            ref=main
+          fi
+          echo "Testing jaxqsofit ${ref}"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out jaxqsofit
         uses: actions/checkout@v4
         with:
           repository: burke86/jaxqsofit
+          ref: ${{ steps.jaxqsofit-ref.outputs.ref }}
           path: jaxqsofit
 
       - name: Set up Python

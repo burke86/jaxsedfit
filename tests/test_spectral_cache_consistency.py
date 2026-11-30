@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxsedfit.spectral_model import _balmer_continuum_jax, _balmer_static_terms_jax, _fe_template_component
+from jaxsedfit.spectral.model import _balmer_continuum_jax, _balmer_static_terms_jax, _fe_template_component
 
 jax.config.update("jax_enable_x64", True)
 

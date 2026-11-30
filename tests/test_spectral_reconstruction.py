@@ -3,7 +3,7 @@ import numpyro
 import numpyro.distributions as dist
 from numpyro import handlers
 
-from jaxsedfit import spectral_model as sm
+from jaxsedfit.spectral import model as sm
 
 
 class _SSPData:
@@ -21,9 +21,9 @@ class _SSPData:
 
 def _patch_ssp(monkeypatch):
     monkeypatch.setattr(sm, "load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._HOST_BASIS_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._HOST_BASIS_CACHE", {})
 
 
 def test_reconstruction_rebuilds_the_delayed_sfh_host(monkeypatch):

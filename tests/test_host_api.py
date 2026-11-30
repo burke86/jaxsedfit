@@ -4,7 +4,7 @@ import numpyro
 import pytest
 from numpyro.handlers import seed, substitute, trace
 
-from jaxsedfit.host import HostBasisJax, build_host_state, host_rest_on_basis
+from jaxsedfit.model.host import HostBasisJax, build_host_state, host_rest_on_basis
 
 
 def _toy_host_basis(rest_scale=1.0):

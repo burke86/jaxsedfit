@@ -4,8 +4,8 @@ import numpyro.distributions as dist
 from numpyro.handlers import reparam
 from numpyro.infer.util import log_density
 
-from jaxsedfit.spectral_reparameterization import TruncatedLogNormal
-from jaxsedfit.spectroscopy import (
+from jaxsedfit.spectral.reparameterization import TruncatedLogNormal
+from jaxsedfit.spectral.api import (
     NORMAL_LOGNORMAL_STANDARDIZATION,
     NormalLogNormalStandardizeReparam,
     normal_lognormal_standardization_reparam,

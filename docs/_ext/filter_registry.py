@@ -41,11 +41,7 @@ def _display_instrument(parts: list[str]) -> str:
 
 
 def _registry_html() -> str:
-    from jaxsedfit.filters import (
-        FILTER_NAME_ALIASES,
-        load_filter_curve,
-        vendored_filter_registry,
-    )
+    from jaxsedfit.data.filters import FILTER_NAME_ALIASES, load_filter_curve, vendored_filter_registry
 
     aliases = defaultdict(list)
     for alias, canonical in FILTER_NAME_ALIASES.items():

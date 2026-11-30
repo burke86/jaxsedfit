@@ -148,7 +148,7 @@ prior and its meaning at the reference shape.
 - **Photometry-only fits.** Band fluxes cannot constrain the Fe II shape, so
   the SED-scale Fe II uses the reference shape (the mean weights). No logits
   and no ``log_feii_op_over_uv`` are sampled.
-- **Standalone spectral model** (:func:`jaxsedfit.spectral_model.qso_fsps_joint_model`,
+- **Standalone spectral model** (:func:`jaxsedfit.spectral.model.qso_fsps_joint_model`,
   used by jaxqsofit). Pass ``fe_basis_wave``, ``fe_basis_flux`` and
   ``fe_basis_mean_weights``. The amplitude is ``Fe_norm`` (the prior of
   ``Fe_uv_norm``) and the logits are ``Fe_basis_logit``, with weights
@@ -284,7 +284,7 @@ constructing :class:`jaxsedfit.JAXSEDFit`:
    from dataclasses import replace
 
    from jaxsedfit import LineDefinition
-   from jaxsedfit.spectral_defaults import DEFAULT_LINE_PRIOR_ROWS
+   from jaxsedfit.spectral.defaults import DEFAULT_LINE_PRIOR_ROWS
 
    line_table = [LineDefinition.from_mapping(row) for row in DEFAULT_LINE_PRIOR_ROWS]
    line_table = [

@@ -24,8 +24,8 @@ from jaxsedfit.config import (
     SpectroscopyData,
     fit_config_from_mapping,
 )
-from jaxsedfit.core import JAXSEDFit, _joint_dense_mass_blocks
-from jaxsedfit.model import (
+from jaxsedfit.fitting.core import JAXSEDFit, _joint_dense_mass_blocks
+from jaxsedfit.model.constants import (
     GRAHSP_BIATTENUATION_BREAK_A,
     GRAHSP_PL_BEND_LOC_A,
     GRAHSP_PL_BEND_WIDTH,
@@ -36,61 +36,70 @@ from jaxsedfit.model import (
     GRAHSP_SI_EM_WIDTH_A,
     GRAHSP_TORUS_NORM_A,
     C_MS,
+)
+from jaxsedfit.model.dust import (
     _band_transmitted_fraction,
     _absorbed_line_luminosity,
     _attenuation_transmitted_fraction,
     _attenuation_curve,
     _apply_biattenuation,
-    _apply_extended_capture,
-    _agn_variability_nev,
+    _host_dust_emission,
+)
+from jaxsedfit.model.aperture import _apply_extended_capture
+from jaxsedfit.model.agn_variability import _agn_variability_nev
+from jaxsedfit.model.agn import (
     _balmer_continuum_jax,
-    _chi2_upper_limit,
     _default_log_agn_amp_prior,
     _feii_component,
-    _flux_conserving_line_gaussians,
-    _gal_lgmet_to_absolute_z,
-    _lgmet_weights,
-    _host_dust_emission,
-    _igm_transmission,
-    _line_gaussians,
-    _local_flux_conserving_line_grid,
-    _evaluate_spectral_components,
     _powerlaw_jax,
+    _torus_component,
+)
+from jaxsedfit.model.likelihood import _chi2_upper_limit, photometric_loglike
+from jaxsedfit.model.line_profiles import _flux_conserving_line_gaussians, _line_gaussians
+from jaxsedfit.model.metallicity import _gal_lgmet_to_absolute_z, _lgmet_weights
+from jaxsedfit.context.igm import _build_fixed_igm_jax as _igm_transmission
+from jaxsedfit.model.photometry import (
+    _local_flux_conserving_line_grid,
     _project_integrated_local_line_filters,
-    _project_spectral_custom_state_filters,
-    _project_spectral_line_state_filters,
     _project_filters,
     _redshift_to_obs,
-    _sample_bounded_normal,
-    _torus_component,
+)
+from jaxsedfit.model.joint_spectrum import (
+    _evaluate_spectral_components,
+    _project_spectral_custom_state_filters,
+    _project_spectral_line_state_filters,
+)
+from jaxsedfit.model.priors import _sample_bounded_normal
+from jaxsedfit.model.sed import (
     evaluate_sed_model,
     grahsp_photometric_model,
     photometric_log_likelihood,
-    photometric_loglike,
     sed_numpyro_model,
     spectroscopic_log_likelihood,
 )
-from jaxsedfit.spectroscopy import SpectralComponentConfig, make_custom_component
-from jaxsedfit.preload import _build_fixed_igm_jax, _build_igm_cache_jax, _surviving_fraction_for_imf, build_model_context
-from jaxsedfit.filters import load_filter_curve
-from jaxsedfit.preload import (
-    ModelContext,
+from jaxsedfit.spectral.api import SpectralComponentConfig, make_custom_component
+from jaxsedfit.context.igm import _build_fixed_igm_jax, _build_igm_cache_jax
+from jaxsedfit.context.ssp import _surviving_fraction_for_imf
+from jaxsedfit.context.build import build_model_context
+from jaxsedfit.data.filters import load_filter_curve
+from jaxsedfit.context.build import ModelContext
+from jaxsedfit.context.bandpasses import (
     PackedFilterCurvesJax,
     PackedFilters,
     PackedFiltersJax,
-    SSPData,
-    _DALE2014_CACHE,
-    _HOST_BASIS_CACHE,
     _build_filter_projection_matrices_for_redshift,
     _build_fixed_filter_projection_matrices,
-    _build_host_basis,
-    _lnu_lsun_per_hz_to_llambda_w_per_a_np,
     _load_filter_responses,
-    _load_templates,
     _mw_band_attenuation_factor,
     _mw_pixel_attenuation_factor,
-    _load_vendored_dale2014_templates,
 )
+from jaxsedfit.context.ssp import (
+    SSPData,
+    _HOST_BASIS_CACHE,
+    _build_host_basis,
+    _lnu_lsun_per_hz_to_llambda_w_per_a_np,
+)
+from jaxsedfit.context.templates import _DALE2014_CACHE, _load_templates, _load_vendored_dale2014_templates
 
 
 def test_agn_variability_cap_is_smooth_and_positive():
@@ -185,7 +194,7 @@ def test_total_flux_photometry_bypasses_host_capture_scale(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
     methods = ["psf", "aperture", "fiber", "profile", "auto", "model", "cmodel", "petrosian", "catalog"]
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -434,7 +443,7 @@ def test_photometry_method_is_normalized_metadata_only():
 
 
 def test_public_model_names_delegate_to_legacy_implementations(monkeypatch):
-    import jaxsedfit.model as modelmod
+    import jaxsedfit.model.sed as modelmod
 
     calls = {}
 
@@ -1022,7 +1031,7 @@ def test_balmer_continuum_has_3646_angstrom_edge_and_blueward_emission():
 
 
 def test_balmer_continuum_planck_factor_uses_grahsp_angstrom_kelvin_constant():
-    from jaxsedfit.balmer import BALMER_EDGE_A, balmer_continuum_unbroadened
+    from jaxsedfit.spectral.balmer import BALMER_EDGE_A, balmer_continuum_unbroadened
 
     wave = np.linspace(1000.0, 3646.0, 2647)
     # The unbroadened shape; broadening is checked against GRAHSP elsewhere.
@@ -1606,7 +1615,7 @@ def test_build_context_with_inline_templates(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -1657,7 +1666,7 @@ def test_build_context_sanitizes_masked_invalid_spectral_wavelengths(monkeypatch
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
     cfg = FitConfig(
         observation=Observation(object_id="invalid-wave", redshift=0.1),
         photometry=PhotometryData(
@@ -1701,8 +1710,9 @@ def test_mw_dereddening_applies_to_photometry_and_spectra(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._get_sfd_query", lambda: (lambda coord: 0.1))
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.bandpasses._get_sfd_query", lambda: (lambda coord: 0.1))
+    monkeypatch.setattr("jaxsedfit.context.build._get_sfd_query", lambda: (lambda coord: 0.1))
 
     filt_wave = np.asarray([1000.0, 2000.0, 3000.0])
     filt_trans = np.asarray([0.0, 1.0, 0.0])
@@ -1750,7 +1760,7 @@ def test_context_accepts_multiple_spectra(monkeypatch):
         ssp_wave = np.array([100.0, 500.0, 900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 6))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -1817,10 +1827,7 @@ def test_spectral_model_options_use_agn_section():
 
 
 def test_fixed_narrow_width_component_reports_tied_width():
-    from jaxsedfit.spectral_components import (
-        SpectralComponentConfig,
-        evaluate_joint_spectral_components,
-    )
+    from jaxsedfit.spectral.components import SpectralComponentConfig, evaluate_joint_spectral_components
 
     cfg = SpectralComponentConfig(
         use_lines=True,
@@ -1842,7 +1849,7 @@ def test_fixed_narrow_width_component_reports_tied_width():
 
 
 def test_spectral_engine_does_not_fix_narrow_width_without_explicit_override(monkeypatch):
-    from jaxsedfit import spectroscopy
+    from jaxsedfit.spectral import api as spectroscopy
     captured = {}
 
     def fake_evaluate_joint_spectral_components(wave_obs, redshift, continuum_mjy, *, config, **kwargs):
@@ -1889,7 +1896,7 @@ def test_spectral_engine_does_not_fix_narrow_width_without_explicit_override(mon
 
 
 def test_spectral_engine_can_disable_only_bal_custom_components(monkeypatch):
-    from jaxsedfit import spectroscopy
+    from jaxsedfit.spectral import api as spectroscopy
     captured = {}
 
     def fake_evaluate_joint_spectral_components(wave_obs, redshift, continuum_mjy, *, config, **kwargs):
@@ -1988,7 +1995,7 @@ def test_fit_config_mapping_rejects_flat_prior_config():
 
 
 def test_joint_spectral_model_builds_flux_scaled_smart_priors(monkeypatch):
-    from jaxsedfit import spectral_config
+    from jaxsedfit.spectral import config as spectral_config
 
     class _SSPData:
         ssp_lgmet = np.array([-1.0, 0.0])
@@ -1996,7 +2003,7 @@ def test_joint_spectral_model_builds_flux_scaled_smart_priors(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -2037,7 +2044,7 @@ def test_context_builds_spectrum_resolution_host_basis(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -2068,7 +2075,7 @@ def test_context_builds_spectrum_host_basis(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -2104,10 +2111,12 @@ def test_spectral_spectrum_resolution_host_basis_uses_host_kinematics(monkeypatc
         broadened_grids.append(np.asarray(lnwave).size)
         return spectrum
 
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._HOST_BASIS_CACHE", {})
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.model._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._HOST_BASIS_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.model.agn._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
+    monkeypatch.setattr("jaxsedfit.model.joint_spectrum._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
+    monkeypatch.setattr("jaxsedfit.model.sed._shift_and_broaden_single_spectrum_lnlam", _identity_broaden)
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -2193,7 +2202,7 @@ def test_spectral_engine_keeps_nebular_width_fixed_without_nebular_prior(monkeyp
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=1.0e-4),
@@ -2235,7 +2244,7 @@ def test_jaxsedfit_model_can_call_spectral_engine(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -2313,7 +2322,7 @@ def test_jaxsedfit_spectral_engine_uses_nested_tied_line_config(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=1.0e-4),
@@ -2450,7 +2459,7 @@ def test_spectral_tied_line_model_runs_svi_jit(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
 
     line_table = [
         {
@@ -2514,7 +2523,7 @@ def test_spectral_tied_line_model_runs_svi_jit(monkeypatch):
 
 
 def test_plot_spectrum_adapts_joint_predictive(monkeypatch):
-    from jaxsedfit import spectral_plotting
+    from jaxsedfit.plotting import spectral as spectral_plotting
     captured = {}
 
     def _fake_plot_fig(self, **kwargs):
@@ -2722,10 +2731,7 @@ def test_spectral_plot_psf_photometry_rejects_duplicate_band():
 
 
 def test_spectral_plot_photometry_helpers_return_observed_and_synthetic_points():
-    from jaxsedfit.spectral_plotting import (
-        observed_photometry_for_plot,
-        synthetic_photometry_for_plot,
-    )
+    from jaxsedfit.plotting.spectral import observed_photometry_for_plot, synthetic_photometry_for_plot
 
     plotter = SimpleNamespace(
         use_psf_phot=True,
@@ -2750,10 +2756,7 @@ def test_spectral_plot_photometry_helpers_return_observed_and_synthetic_points()
 
 
 def test_spectral_plot_uses_standardized_residuals_and_public_label():
-    from jaxsedfit.plotting import (
-        _STANDARDIZED_RESIDUAL_LABEL,
-        _standardized_residuals,
-    )
+    from jaxsedfit.plotting.sed import _STANDARDIZED_RESIDUAL_LABEL, _standardized_residuals
 
     residual = _standardized_residuals(
         data=[2.0, 5.0, np.nan, 4.0],
@@ -2925,7 +2928,11 @@ def test_zero_scatter_metallicity_weights_interpolate_in_log_z():
 
 
 def test_seeing_aperture_capture_matches_brute_force_and_limits():
-    from jaxsedfit.preload import SPEC_CAPTURE_LOG_R_GRID, _seeing_aperture_capture, spectral_aperture_capture_tables
+    from jaxsedfit.context.spectral_data import (
+        SPEC_CAPTURE_LOG_R_GRID,
+        _seeing_aperture_capture,
+        spectral_aperture_capture_tables,
+    )
 
     # Brute-force reference: the capture-law profile convolved with the seeing on a 2D
     # grid (3" fiber, 1.5" FWHM), values from a 1024^2 FFT over 64".
@@ -2953,7 +2960,7 @@ def test_unlabeled_photometry_without_scale_is_total_flux(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((2, 2, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
     methods = [None, "catalog", "unknown", "psf", "aperture", "fiber", "model"]
     cfg = FitConfig(
         observation=Observation(object_id="obj", redshift=0.1),
@@ -2980,7 +2987,7 @@ def test_unlabeled_photometry_without_scale_is_total_flux(monkeypatch):
 
 
 def test_ssp_contraction_runs_in_basis_dtype_and_returns_float64():
-    from jaxsedfit.model import _contract_ssp_basis
+    from jaxsedfit.model.stellar import _contract_ssp_basis
 
     rng = np.random.default_rng(0)
     basis64 = jnp.asarray(10.0 ** rng.uniform(-30.0, 27.0, (3, 5, 7)))
@@ -2994,7 +3001,7 @@ def test_ssp_contraction_runs_in_basis_dtype_and_returns_float64():
 
 
 def test_young_host_contraction_slices_the_young_ages():
-    from jaxsedfit.model import _young_age_indices, _young_host_rest_on_basis
+    from jaxsedfit.model.stellar import _young_age_indices, _young_host_rest_on_basis
 
     rng = np.random.default_rng(1)
     lg_age = np.log10(np.array([1.0e-3, 5.0e-3, 9.0e-3, 0.1, 1.0, 10.0]))  # Gyr

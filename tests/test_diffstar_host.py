@@ -22,27 +22,26 @@ from jaxsedfit.config import (
     RedshiftPriorConfig,
     SpectroscopyData,
 )
-from jaxsedfit.core import (
+from jaxsedfit.fitting.core import (
     JAXSEDFit,
     _joint_dense_mass_blocks,
     _resolve_dense_mass_structure,
     _uses_spectral_feature_reparameterization,
 )
-from jaxsedfit.model import (
+from jaxsedfit.model.sfh import (
     _analytic_delayed_burst_age_weights,
     _analytic_delayed_ssp_weights,
     _cigale_delayed_burst_sfh_shape,
     _cigale_delayed_sfh_shape,
     _delayed_sfh_cumulative_mass,
-    _default_gal_lgmet_loc,
     _diffstar_ssp_age_weights,
-    _flat_lcdm_age_gyr_jax,
-    _luminosity_distance_m_jax,
     _ssp_log_age_bin_edges,
-    grahsp_photometric_model,
 )
-from jaxsedfit.preload import build_model_context
-from jaxsedfit.results import FitResult, _FitState
+from jaxsedfit.model.metallicity import _default_gal_lgmet_loc
+from jaxsedfit.model.cosmology import _flat_lcdm_age_gyr_jax, _luminosity_distance_m_jax
+from jaxsedfit.model.sed import grahsp_photometric_model
+from jaxsedfit.context.build import build_model_context
+from jaxsedfit.fitting.results import FitResult, _FitState
 
 
 def _mock_config():
@@ -73,8 +72,8 @@ def test_diffstar_host_model_exposes_log_stellar_mass(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-diffstar.h5"
     cfg.galaxy.host_sfh_model = "diffstar"
@@ -103,8 +102,8 @@ def test_delayed_host_model_is_default(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-delayed.h5"
     context = build_model_context(cfg)
@@ -139,8 +138,8 @@ def test_default_dale_alpha_prior_matches_grahsp_uniform_grid(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-dale-alpha.h5"
     context = build_model_context(cfg)
@@ -338,8 +337,8 @@ def test_delayed_burst_host_exposes_burst_parameters(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-delayed-burst.h5"
     cfg.galaxy.host_sfh_model = "delayed_burst"
@@ -365,8 +364,8 @@ def test_delayed_host_priors_respect_physical_and_template_support(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-bounded-delayed.h5"
     cfg.prior_config.host.log_sfh_age_gyr = dist.Normal(0.0, 10.0)
@@ -406,8 +405,8 @@ def test_agn_type_2_uses_sy2_narrow_lines_only(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-diffstar.h5"
     cfg.agn.agn_type = 2
@@ -428,8 +427,8 @@ def test_agn_type_3_uses_liner_lines_only(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-diffstar.h5"
     cfg.agn.agn_type = 3
@@ -450,8 +449,8 @@ def test_energy_balance_can_be_disabled(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-diffstar.h5"
     cfg.galaxy.use_energy_balance = False
@@ -477,8 +476,8 @@ def test_uniform_log_stellar_mass_prior_is_supported(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-diffstar.h5"
     cfg.prior_config.stellar_mass = dist.Uniform(6.0, 8.0)
@@ -496,8 +495,8 @@ def test_tabulated_redshift_pdf_prior_is_supported(monkeypatch):
         ssp_wave = np.array([900.0, 2000.0, 5000.0, 10000.0])
         ssp_flux = np.ones((4, 4, 4))
 
-    monkeypatch.setattr("jaxsedfit.preload._load_ssp_templates", lambda fn: _SSPData())
-    monkeypatch.setattr("jaxsedfit.preload._SSP_DATA_CACHE", {})
+    monkeypatch.setattr("jaxsedfit.context.ssp._load_ssp_templates", lambda fn: _SSPData())
+    monkeypatch.setattr("jaxsedfit.context.ssp._SSP_DATA_CACHE", {})
     cfg = _mock_config()
     cfg.galaxy.dsps_ssp_fn = "fake-diffstar.h5"
     cfg.observation.redshift_mode = "fit"
@@ -846,7 +845,7 @@ def test_fit_map_plot_init_plots_both_staged_map_solutions(monkeypatch):
 
 
 def test_stage1_map_model_disables_bal_only(monkeypatch):
-    import jaxsedfit.core as core_module
+    import jaxsedfit.fitting.core as core_module
 
     fitter = JAXSEDFit.__new__(JAXSEDFit)
     fitter.context = object()

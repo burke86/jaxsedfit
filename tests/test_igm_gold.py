@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from jaxsedfit.preload import _build_fixed_igm_jax, _build_igm_cache_jax
+from jaxsedfit.context.igm import _build_fixed_igm_jax, _build_igm_cache_jax
 
 
 REFERENCE = Path(__file__).parent / "fixtures" / "cigale_v2025_1_igm_reference.npz"

@@ -7,22 +7,17 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jaxsedfit.model import (
-    GRAHSP_BIATTENUATION_BREAK_A,
-    _absorbed_line_luminosity,
-    _attenuation_curve,
-    _cigale_nebular_correction,
+from jaxsedfit.model.constants import GRAHSP_BIATTENUATION_BREAK_A
+from jaxsedfit.model.dust import _absorbed_line_luminosity, _attenuation_curve
+from jaxsedfit.model.nebular import _cigale_nebular_correction
+from jaxsedfit.model.photometry import (
     _project_filters,
     _project_integrated_local_line_filters,
     _redshift_to_obs,
 )
-from jaxsedfit.preload import (
-    PackedFilterCurvesJax,
-    PackedFiltersJax,
-    _lnu_lsun_per_hz_to_llambda_w_per_a_np,
-    _load_nebular_templates_jax,
-    _ssp_lyman_basis_np,
-)
+from jaxsedfit.context.bandpasses import PackedFilterCurvesJax, PackedFiltersJax
+from jaxsedfit.context.ssp import _lnu_lsun_per_hz_to_llambda_w_per_a_np, _ssp_lyman_basis_np
+from jaxsedfit.context.nebular import _load_nebular_templates_jax
 
 
 REFERENCE = Path(__file__).parent / "fixtures" / "stellar_nebular_gold_v1.npz"

@@ -9,14 +9,11 @@ from astropy.cosmology import FlatLambdaCDM
 from numpyro.handlers import seed
 
 from jaxsedfit.config import FilterCurve
-from jaxsedfit.model import _luminosity_distance_m_jax
-from jaxsedfit.preload import _filter_response_cache_key, _prepare_loaded_filter
-from jaxsedfit.spectral_components import _evaluate_simple_line_components
-from jaxsedfit.spectral_model import (
-    _custom_component_eval_wave,
-    _custom_fnu_mjy_to_rest_flambda_1e17,
-)
-from jaxsedfit.spectroscopy import SpectralComponentConfig, make_custom_component
+from jaxsedfit.model.cosmology import _luminosity_distance_m_jax
+from jaxsedfit.context.bandpasses import _filter_response_cache_key, _prepare_loaded_filter
+from jaxsedfit.spectral.components import _evaluate_simple_line_components
+from jaxsedfit.spectral.model import _custom_component_eval_wave, _custom_fnu_mjy_to_rest_flambda_1e17
+from jaxsedfit.spectral.api import SpectralComponentConfig, make_custom_component
 
 
 def test_filter_outside_model_grid_is_rejected():
@@ -92,7 +89,7 @@ def test_config_with_custom_component_and_one_sided_prior_saves_and_restores(tmp
 
     from jaxsedfit import FitConfig, Observation, SpectroscopyData
     from jaxsedfit.config import AGNConfig, fit_config_from_mapping, serialize_config
-    from jaxsedfit.core import JAXSEDFit
+    from jaxsedfit.fitting.core import JAXSEDFit
 
     component = make_custom_component(
         "extra",
@@ -118,7 +115,7 @@ def test_config_with_custom_component_and_one_sided_prior_saves_and_restores(tmp
 
 def test_inline_feii_template_is_used_without_inline_line_template():
     from jaxsedfit.config import EmissionLineTemplate, FeIITemplate
-    from jaxsedfit.preload import _load_templates
+    from jaxsedfit.context.templates import _load_templates
 
     wave = np.linspace(4000.0, 6000.0, 50)
     cfg = SimpleNamespace(
@@ -136,8 +133,8 @@ def test_inline_feii_template_is_used_without_inline_line_template():
 
 
 def test_instrumental_broadening_conserves_ln_lambda_line_flux():
-    from jaxsedfit.spectral_components import _split_instrument_broadened_gauss_lnlam
-    from jaxsedfit.spectral_model import _split_many_gauss_lnlam
+    from jaxsedfit.spectral.components import _split_instrument_broadened_gauss_lnlam
+    from jaxsedfit.spectral.model import _split_many_gauss_lnlam
 
     lnwave = jnp.log(jnp.linspace(4700.0, 5100.0, 4000))
     amps = jnp.array([2.0, 1.0])
@@ -167,7 +164,7 @@ def test_instrumental_broadening_conserves_ln_lambda_line_flux():
 def _simple_line_joint_spectrum(instrumental_sigma_ln):
     from numpyro.handlers import substitute
 
-    from jaxsedfit.spectroscopy import evaluate_joint_spectral_components
+    from jaxsedfit.spectral.api import evaluate_joint_spectral_components
 
     wave_obs = np.linspace(5150.0, 5350.0, 2000)
     cfg = SpectralComponentConfig(
@@ -216,7 +213,7 @@ def test_joint_lines_are_convolved_with_resolving_power_only_on_the_spectrum():
 
 
 def test_spectral_instrumental_sigma_follows_each_spectrum_resolving_power():
-    from jaxsedfit.model import _spectral_instrumental_sigma_ln
+    from jaxsedfit.model.joint_spectrum import _spectral_instrumental_sigma_ln
 
     context = SimpleNamespace(
         spec_resolving_power=np.array([2000.0, np.nan]),
@@ -232,7 +229,7 @@ def test_spectral_instrumental_sigma_follows_each_spectrum_resolving_power():
 def test_joint_feii_and_balmer_broaden_only_with_resolving_power():
     from numpyro.handlers import substitute
 
-    from jaxsedfit.spectroscopy import evaluate_joint_spectral_components
+    from jaxsedfit.spectral.api import evaluate_joint_spectral_components
 
     wave_obs = np.linspace(3300.0, 5200.0, 3000)
     template_wave = np.linspace(3000.0, 6000.0, 6000)
@@ -268,7 +265,7 @@ def test_joint_feii_and_balmer_broaden_only_with_resolving_power():
 
 
 def test_host_kernel_accounts_for_instrument_and_template_resolution():
-    from jaxsedfit.spectral_model import host_kernel_sigma_kms
+    from jaxsedfit.spectral.model import host_kernel_sigma_kms
 
     c_kms = 299792.458
     sigma_inst_r2000 = c_kms / (2.354820045 * 2000.0)
@@ -291,8 +288,8 @@ def test_host_kernel_accounts_for_instrument_and_template_resolution():
 
 
 def test_joint_spectral_host_uses_per_spectrum_kernel(monkeypatch):
-    from jaxsedfit import model as model_module
-    from jaxsedfit.spectral_model import host_kernel_sigma_kms
+    from jaxsedfit.model import joint_spectrum as model_module
+    from jaxsedfit.spectral.model import host_kernel_sigma_kms
 
     calls = []
 
