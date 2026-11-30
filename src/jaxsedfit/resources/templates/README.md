@@ -53,9 +53,14 @@ The `dale2014/` subdirectory has its own provenance note.
   component), rendered at an intrinsic FWHM of 900 km/s. No template enters
   it: it is zero outside `learned_range`. Keys: `wave` (rest-frame vacuum A),
   `basis` (K x n), `mean_weights`, `component_names`, `learned_range`,
-  `provenance`, `status`. The file shipped now has `status` `"PRELIMINARY"`
-  (K = 3, trained on z 0.6-0.75 and 0.9-1.3, learned range 1596-5841 A) and
-  will be replaced by the round-1 basis. Built with the feii-template package
+  `provenance`, `status`. The file shipped now has `status` `"PRELIMINARY"`.
+  It is the round 2 basis (K = 4, 141 training fits over z 0.15-2.1, learned
+  range 1306-7721 A). Use it over about 2000-4000 A rest. Its optical Fe II
+  (4400-5500 A) is weaker than the composite's, because the training fits
+  suppressed the Fe II under the H-delta, H-gamma, He II 4686 and H-beta
+  windows. It also has spurious peaks at 1333-1353, 1448-1457, 1497 and
+  1841 A, at the edges of the wide Si IV, C IV and C III] windows. A later
+  training round will replace it. Built with the feii-template package
   (`feii-basis`, https://github.com/burke86/feii-template, branch
   `agent/jaxsedfit-package`, guide `TRAINING.md`); line data from R. L.
   Kurucz's atomic line lists, DESI DR1 spectra.

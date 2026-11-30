@@ -117,8 +117,10 @@ Fe II basis: K spectra learned (masked NMF) from Kurucz line-model fits of DESI
 quasar spectra, in which the metal blend (Fe II, Fe III, Ti II and Cr II) is one
 "Fe II" component. No template enters the basis, so the Fe II is zero outside
 its learned rest range (key ``learned_range``). **The file shipped now is
-preliminary** (K = 3, learned range 1596-5841 Å) and will be replaced by the
-basis trained on all redshift slices.
+preliminary** (K = 4, trained on all redshift slices, learned range
+1306-7721 Å). Use it over about 2000-4000 Å rest. Its optical Fe II
+(4400-5500 Å) is weaker than the composite's, and it has spurious peaks below
+about 1600 Å. A later training round will replace it.
 
 **Deprecated: the single-template Fe II model.** Fitting with the composite
 (``name="jaxqsofit"``, still the default) or with an inline single ``lumin``

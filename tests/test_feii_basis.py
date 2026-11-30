@@ -436,24 +436,26 @@ def test_joint_basis_photometry_follows_the_spectral_weights(monkeypatch):
     cfg.agn.use_smart_line_priors = False
     cfg.agn.feii_template = FeIITemplate(name="desi_nmf")
     context = build_model_context(cfg)
+    k = context.templates.feii_basis.shape[0]
     data = {**_fixed_component_data(), "spectral_feii_norm": 1.0e-2, "spectral_feii_fwhm": 3000.0, "spectral_feii_shift": 0.0}
 
     def photometry(logits):
         tr = _deterministic_trace(context, {**data, "spectral_feii_basis_logit": np.asarray(logits)})
         assert "spectral_feii_log_op_over_uv" not in tr and "log_feii_op_over_uv" not in tr
-        assert tr["spectral_feii_basis_logit"]["value"].shape == (2,)
+        assert tr["spectral_feii_basis_logit"]["value"].shape == (k - 1,)
         band = np.asarray(tr["spectral_feii_photometry"]["value"]) + np.asarray(
             tr["spectral_extrapolated_feii_photometry"]["value"]
         )
         return band[0], np.asarray(tr["spectral_feii_basis_weights"]["value"])
 
     # The band Fe II is linear in the spectral basis weights: fit the per-component
-    # band fluxes from three logit settings and predict a fourth. Photometry that
+    # band fluxes from K logit settings and predict one more. Photometry that
     # ignored the spectral weights (for example, used the mean weights) would fail.
-    settings = ([0.0, 0.0], [2.0, -1.0], [-1.5, 1.0], [1.0, 1.5])
+    rng = np.random.default_rng(1)
+    settings = [np.zeros(k - 1)] + [rng.uniform(-2.0, 2.0, k - 1) for _ in range(k)]
     bands, weights = zip(*(photometry(logits) for logits in settings))
     bands, weights = np.asarray(bands), np.asarray(weights)
     assert np.all(np.isfinite(bands)) and np.all(bands > 0.0)
     assert abs(bands[1] / bands[0] - 1.0) > 0.02
-    per_component = np.linalg.solve(weights[:3], bands[:3])
-    assert weights[3] @ per_component == pytest.approx(bands[3], rel=1e-8)
+    per_component = np.linalg.solve(weights[:k], bands[:k])
+    assert weights[k] @ per_component == pytest.approx(bands[k], rel=1e-8)

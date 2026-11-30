@@ -262,7 +262,8 @@ class FeIITemplate:
       Fe III, Ti II and Cr II) is treated as one "Fe II" component. No template
       enters it, so it is zero outside its learned rest range
       (``resources/templates/feii_desi_nmf.npz``, key ``learned_range``). The
-      file shipped now is PRELIMINARY (K = 3, 1596-5841 Å).
+      file shipped now is PRELIMINARY (K = 4, 1306-7721 Å; use it over about
+      2000-4000 Å, its optical Fe II is too weak and it has spurious peaks below 1600 Å).
     - ``"jaxqsofit"`` (the current default, deprecated): the jaxqsofit
       (PyQSOFit) composite of the Vestergaard & Wilkes (2001), Salviander et al.
       (2007) and Tsuzuki et al. (2006) UV template and the Boroson & Green
