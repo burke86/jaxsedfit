@@ -93,7 +93,7 @@ from .joint_spectrum import (
 )
 from .likelihood import _sample_spectral_jitter_variance, photometric_loglike, spectroscopic_loglike
 from .line_profiles import _line_gaussians
-from .metallicity import _resolve_tied_metallicity
+from .metallicity import _fixed_metallicity_host_basis, _resolve_tied_metallicity
 from .nebular import _build_nebular_components
 from .photometry import (
     _can_use_fixed_filter_projection,
@@ -118,7 +118,13 @@ from .priors import (
     _sample_prior,
     _sample_redshift,
 )
-from .stellar import _build_host_state, _empty_host_state, _host_rest_on_basis, _young_host_rest_on_basis
+from .stellar import (
+    _build_host_state,
+    _contract_ssp_basis,
+    _empty_host_state,
+    _host_rest_on_basis,
+    _young_host_rest_on_basis,
+)
 from .utils import _bool_to_jnp, _np_to_jnp, _safe_log10
 
 
@@ -1165,7 +1171,22 @@ def evaluate_photometric_state(
                 left=0.0,
                 right=0.0,
             )
-            spec_host_intrinsic = _host_rest_on_basis(host_state, context.spec_host_basis_jax)
+            # With metallicity and MDF width fixed, the pixel basis is summed over metallicity
+            # once at trace time (as on the SED grid); only the age weights vary per call.
+            spec_fixed_basis = (
+                _fixed_metallicity_host_basis(context, prior_config, context.spec_host_basis_jax)
+                if "host_ssp_weights" in host_state
+                else None
+            )
+            if spec_fixed_basis is None:
+                spec_host_intrinsic = _host_rest_on_basis(host_state, context.spec_host_basis_jax)
+            else:
+                spec_host_intrinsic = host_state["formed_mass"] * _contract_ssp_basis(
+                    jnp.sum(host_state["host_ssp_weights"], axis=0),
+                    spec_fixed_basis,
+                    (0, 0),
+                    getattr(context.spec_host_basis_jax, "rest_llambda_scale", 1.0),
+                )
             if birth_cloud_screen is not None:
                 spec_host_intrinsic = spec_host_intrinsic - _young_host_rest_on_basis(
                     context, host_state, context.spec_host_basis_jax

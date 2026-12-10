@@ -246,7 +246,7 @@ def _host_metallicity_parameters(
     return gal_lgmet, gal_lgmet_scatter
 
 
-def _fixed_metallicity_host_basis(context: ModelContext, prior_config: dict[str, Any]):
+def _fixed_metallicity_host_basis(context: ModelContext, prior_config: dict[str, Any], host_basis_jax=None):
     """Return the host SSP basis pre-summed over metallicity when no metallicity is sampled.
 
     With the configured (unsampled) metallicity and MDF scatter the metallicity weights are
@@ -268,5 +268,5 @@ def _fixed_metallicity_host_basis(context: ModelContext, prior_config: dict[str,
             gal_lgmet, gal_lgmet_scatter, context.host_basis_jax.ssp_lgmet
         )
         lgmet_weights = lgmet_weights / jnp.maximum(jnp.sum(lgmet_weights), 1.0e-30)
-        basis = context.host_basis_jax.rest_llambda
+        basis = (context.host_basis_jax if host_basis_jax is None else host_basis_jax).rest_llambda
         return jnp.tensordot(lgmet_weights.astype(basis.dtype), basis, axes=(0, 0))
