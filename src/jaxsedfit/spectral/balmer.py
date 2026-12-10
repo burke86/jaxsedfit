@@ -41,6 +41,8 @@ the integrated flux of the narrow, closely spaced lines.
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -264,6 +266,20 @@ def balmer_series_line_weights(flux_density="fnu", n_min=7):
     return np.where(included, weights, 0.0)
 
 
+@functools.lru_cache(maxsize=None)
+def _balmer_series_comb(flux_density, n_min):
+    """Fourier transform of the unit-scale delta comb of the series lines on the render grid.
+
+    ``sum_k w_k exp(-2 pi i f x_k)`` over the series lines (weights from
+    :func:`balmer_series_line_weights`, positions in ln(wavelength) from the grid start),
+    complex128, shape ``(_GRID_SIZE // 2 + 1,)``. Read-only.
+    """
+    weights = balmer_series_line_weights(flux_density, n_min)
+    comb = np.sum(weights[:, None] * np.exp(-2.0j * np.pi * _GRID_FREQ[None, :] * _LINE_OFFSET_LN[:, None]), axis=0)
+    comb.setflags(write=False)
+    return comb
+
+
 def render_balmer_series(
     wave_rest,
     anchor_amp,
@@ -302,12 +318,9 @@ def render_balmer_series(
         The series on ``wave_rest``; zero outside 300-6000 Angstrom.
     """
     freq = jnp.asarray(_GRID_FREQ)
-    weights = jnp.asarray(scale, dtype=jnp.float64) * jnp.asarray(balmer_series_line_weights(flux_density, n_min))
-    # Delta comb at the exact line positions, transformed analytically.
-    comb = jnp.sum(
-        weights[:, None] * jnp.exp(-2.0j * jnp.pi * freq[None, :] * jnp.asarray(_LINE_OFFSET_LN)[:, None]),
-        axis=0,
-    )
+    # Delta comb at the exact line positions, transformed analytically. It depends only on
+    # constants, so it is computed once (NumPy) and scaled here.
+    comb = jnp.asarray(scale, dtype=jnp.float64) * jnp.asarray(_balmer_series_comb(flux_density, int(n_min)))
     amp = jnp.atleast_1d(jnp.asarray(anchor_amp, dtype=jnp.float64))
     dmu = jnp.atleast_1d(jnp.asarray(anchor_dmu, dtype=jnp.float64))
     sig = jnp.maximum(jnp.atleast_1d(jnp.asarray(anchor_sig, dtype=jnp.float64)), 1.0e-8)
