@@ -479,7 +479,9 @@ def _project_spectral_smooth_state_filters(
     wave_min = min(float(np.min(wave)) for wave in valid_filter_waves)
     wave_max = max(float(np.max(wave)) for wave in valid_filter_waves)
     n_grid = int(context.fit_config.agn.feature_grid_size)
-    feature_wave = jnp.geomspace(wave_min, wave_max, n_grid)
+    # Pin both ends exactly: a rounded end point would put the extreme filter samples
+    # outside the grid, where the interpolation below fills zeros.
+    feature_wave = jnp.geomspace(wave_min, wave_max, n_grid).at[0].set(wave_min).at[-1].set(wave_max)
     # Lines have their own analytic, flux-conserving filter projection. Avoid
     # constructing their many-component profiles in this smooth-feature pass.
     smooth_component_cfg = replace(component_cfg, use_lines=False)
