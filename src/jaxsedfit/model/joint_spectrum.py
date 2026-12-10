@@ -188,23 +188,57 @@ def _spectral_instrumental_sigma_ln(context):
 
 
 # A nebular line farther than this from every spectral pixel, in ln(wavelength), adds exactly
-# 0.0 to the pixels: 40 Gaussian sigmas (exp(-800) underflows) plus 0.1 (30,000 km/s) of
-# velocity shift, far outside the stellar-velocity prior.
+# 0.0 to the pixels: 40 Gaussian sigmas (exp(-800) underflows to 0.0), plus the largest
+# velocity shift the stellar-velocity prior allows (see _gal_velocity_allowance_kms).
 _NEBULAR_LINE_REACH_SIGMA = 40.0
-_NEBULAR_LINE_REACH_SHIFT_LN = 0.1
+# Gaussian velocity priors are bounded at this many standard deviations (unreachable).
+_NEBULAR_VELOCITY_PRIOR_SIGMAS = 50.0
+
+
+def _gal_velocity_allowance_kms(cfg):
+    """Largest |gal_v_kms| the stellar-velocity prior can produce, or None if unbounded.
+
+    0 without host kinematics. A bounded support gives its largest absolute bound; a
+    Normal prior gives |loc| + 50 scale. Any other unbounded prior returns None.
+    """
+    import numpyro.distributions as dist
+
+    from .priors import _prior_distribution
+
+    if not bool(cfg.galaxy.fit_host and cfg.galaxy.fit_host_kinematics):
+        return 0.0
+    prior = _prior_distribution(cfg.prior_config.to_mapping(), "gal_v_kms", dist.Normal(0.0, 150.0))
+    support = getattr(prior, "support", None)
+    low = getattr(support, "lower_bound", None)
+    high = getattr(support, "upper_bound", None)
+    try:
+        bounds = [float(np.max(np.abs(np.asarray(b, dtype=float)))) for b in (low, high)]
+    except (TypeError, ValueError, jax.errors.ConcretizationTypeError):
+        return None
+    if all(np.isfinite(b) for b in bounds):
+        return max(bounds)
+    if type(prior) is dist.Normal:
+        loc, scale = np.asarray(prior.loc, dtype=float), np.asarray(prior.scale, dtype=float)
+        return float(np.max(np.abs(loc) + _NEBULAR_VELOCITY_PRIOR_SIGMAS * scale))
+    return None
 
 
 def _nebular_lines_reaching_spectrum(context, sigma_inst_ln):
     """Static indices of the nebular lines that can reach the spectral pixels, or None.
 
-    Only for a fixed redshift and the fixed (unsampled) nebular line width; otherwise every
-    line is kept. Dropping the other lines changes the pixels by exactly zero.
+    Only for a fixed redshift, the fixed (unsampled) nebular line width, a bounded
+    stellar-velocity prior and static (untraced) inputs; otherwise every line is kept.
+    Dropping the other lines changes the pixels by exactly zero.
     """
     cfg = context.fit_config
     if cfg.observation.fits_redshift or "nebular_lines_width" in cfg.prior_config.to_mapping():
         return None
     line_wave = context.nebular_templates_jax.line_wave_a
-    if isinstance(line_wave, jax.core.Tracer):
+    traced = (line_wave, context.spec_wave_obs, cfg.observation.redshift, sigma_inst_ln)
+    if any(isinstance(value, jax.core.Tracer) for value in traced):
+        return None
+    allowance = _gal_velocity_allowance_kms(cfg)
+    if allowance is None or allowance >= 0.5 * C_KMS:
         return None
     wave = np.asarray(context.spec_wave_obs, dtype=float) / (1.0 + float(cfg.observation.redshift))
     wave = wave[np.isfinite(wave) & (wave > 0.0)]
@@ -214,7 +248,7 @@ def _nebular_lines_reaching_spectrum(context, sigma_inst_ln):
         (float(cfg.nebular.lines_width) / (2.354820045 * C_KMS)) ** 2
         + (0.0 if sigma_inst_ln is None else float(np.max(sigma_inst_ln))) ** 2
     )
-    reach = _NEBULAR_LINE_REACH_SHIFT_LN + _NEBULAR_LINE_REACH_SIGMA * max(sigma, 1.0e-6)
+    reach = -np.log1p(-allowance / C_KMS) + _NEBULAR_LINE_REACH_SIGMA * max(sigma, 1.0e-6)
     ln_line = np.log(np.asarray(line_wave, dtype=float))
     keep = np.flatnonzero((ln_line > np.log(wave.min()) - reach) & (ln_line < np.log(wave.max()) + reach))
     return None if keep.size == ln_line.size else keep
@@ -442,6 +476,15 @@ def _evaluate_spectral_components(
     return result
 
 
+def _smooth_feature_grid(wave_min, wave_max, n_grid):
+    """Log-spaced grid over [wave_min, wave_max] with both end points exact.
+
+    ``jnp.geomspace`` can round its end points inside the range, which would put the extreme
+    filter samples outside the grid, where the interpolation fills zeros.
+    """
+    return jnp.geomspace(wave_min, wave_max, n_grid).at[0].set(wave_min).at[-1].set(wave_max)
+
+
 def _project_spectral_smooth_state_filters(
     context,
     state,
@@ -479,9 +522,7 @@ def _project_spectral_smooth_state_filters(
     wave_min = min(float(np.min(wave)) for wave in valid_filter_waves)
     wave_max = max(float(np.max(wave)) for wave in valid_filter_waves)
     n_grid = int(context.fit_config.agn.feature_grid_size)
-    # Pin both ends exactly: a rounded end point would put the extreme filter samples
-    # outside the grid, where the interpolation below fills zeros.
-    feature_wave = jnp.geomspace(wave_min, wave_max, n_grid).at[0].set(wave_min).at[-1].set(wave_max)
+    feature_wave = _smooth_feature_grid(wave_min, wave_max, n_grid)
     # Lines have their own analytic, flux-conserving filter projection. Avoid
     # constructing their many-component profiles in this smooth-feature pass.
     smooth_component_cfg = replace(component_cfg, use_lines=False)
