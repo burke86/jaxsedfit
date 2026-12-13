@@ -117,15 +117,21 @@ def _torus_component(wave, fcov, si, cool_lam, cool_width, hot_lam, hot_width, h
     l_agn : float or jax.Array
         AGN lambda L_lambda at 5100 Angstrom in W.
     """
-    log_wave_um = jnp.log10(wave / 10000.0)
     log_cool = jnp.log10(cool_lam)
     log_hot = jnp.log10(hot_lam)
-    cool = jnp.exp(-((log_wave_um - log_cool) / cool_width) ** 2)
-    hot = hot_fcov * 10 ** (log_cool - log_hot) * jnp.exp(-((log_wave_um - log_hot) / hot_width) ** 2)
-    total = cool + hot
-    norm_index = jnp.argmin(jnp.abs(wave - GRAHSP_TORUS_NORM_A))
+
+    def dust_profile(wave_a):
+        log_wave_um = jnp.log10(wave_a / 10000.0)
+        cool = jnp.exp(-((log_wave_um - log_cool) / cool_width) ** 2)
+        hot = hot_fcov * 10 ** (log_cool - log_hot) * jnp.exp(-((log_wave_um - log_hot) / hot_width) ** 2)
+        return cool + hot
+
+    total = dust_profile(wave)
+    # Normalize at the reference wavelength itself, not at the grid point nearest to it: the
+    # spectral-pixel grid stops in the optical, where the nearest point is the reddest pixel.
+    total_ref = dust_profile(jnp.asarray(GRAHSP_TORUS_NORM_A, dtype=jnp.result_type(wave)))
     l_torus = 2.5 * l_agn * fcov
-    torus = l_torus / GRAHSP_TORUS_NORM_A * total / jnp.maximum(total[norm_index], 1e-30)
+    torus = l_torus / GRAHSP_TORUS_NORM_A * total / jnp.maximum(total_ref, 1e-30)
     si_profile = jnp.exp(-0.5 * ((wave - si_em_lam) / si_em_width) ** 2) - si_ratio * jnp.exp(
         -0.5 * ((wave - si_abs_lam) / si_abs_width) ** 2
     )
