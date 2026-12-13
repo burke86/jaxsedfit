@@ -1232,6 +1232,8 @@ def evaluate_photometric_state(
                 GRAHSP_SI_ABS_WIDTH_A,
                 agn_amp,
             )
+            # As on the SED grid (torus_att_rest), the torus sits behind the host screen.
+            spec_torus_rest = spec_torus_rest * spec_gal_att_factor
             spec_denom = (
                 4.0
                 * jnp.pi
