@@ -540,6 +540,12 @@ per-spectrum calibration and aperture capture.
    * - ``spectral_feii_log_op_over_uv``
      - ln ratio
      - Natural log of the optical Fe II scale relative to the template's optical-to-UV ratio, with the template split at 3600 Å rest. The UV piece keeps the ``spectral_feii_norm`` scale. With the optical pivot, the Fe II amplitude at the pivot is ``spectral_feii_norm`` times ``exp(spectral_feii_log_op_over_uv)``. Default prior: Normal(0, 1).
+   * - ``spectral_feii_basis_logit``
+     - ln ratio
+     - Fe II basis only (``agn.feii_template.basis`` or ``name="desi_nmf"``), in place of ``spectral_feii_log_op_over_uv``. The K - 1 free logits of the basis weights. Default prior: Normal(0, 1) for each.
+   * - ``spectral_feii_basis_weights``
+     - fraction
+     - Fe II basis only. The K basis weights, softmax(ln mean weights + [logits, 0]); they sum to one and equal the mean weights at zero logits.
    * - ``spectral_balmer_tau``
      - dimensionless
      - Balmer edge optical depth.
@@ -698,7 +704,10 @@ the Gaussian broadening sigma in km/s (not a FWHM). The default ``Balmer_vel``
 prior is centered on 1274 km/s, the sigma of a 3000 km/s FWHM, and limited to
 4247 km/s, the sigma of the 10,000 km/s Fe II FWHM limit. Their ``log_*`` variants use ln; ``Fe_FWHM``, ``Fe_uv_FWHM``,
 ``Fe_op_FWHM`` use km/s, while ``Fe_shift``, ``Fe_uv_shift``, and
-``Fe_op_shift`` are ln-wavelength shift coordinates. Template and polynomial
+``Fe_op_shift`` are ln-wavelength shift coordinates. With an Fe II basis
+(``fe_basis_flux``), ``Fe_norm`` is the single Fe II amplitude,
+``Fe_basis_logit`` the K - 1 logits and ``Fe_basis_weights`` the K basis
+weights, in place of ``Fe_uv_norm`` and ``log_Fe_op_over_uv``. Template and polynomial
 parameter names depend on the supplied prior mapping. ``fsps_weights`` are
 template amplitudes and ``fsps_weights_frac`` their normalized fractions.
 ``host_aperture_scale`` is a dimensionless host multiplier and
