@@ -40,7 +40,7 @@ from numpyro import handlers
 from numpyro.infer import init_to_median
 from numpyro.infer.util import log_density
 
-from .approximate import gaussian_vi, laplace_draws, latent_sites, site_transforms
+from .approximate import gaussian_vi, laplace_draws, latent_sites, linearized_values, site_transforms
 from ..config import FitConfig, serialize_config
 from ..model.sed import grahsp_photometric_model
 from ..context.build import ModelContext, build_model_context, clear_per_object_caches
@@ -522,9 +522,16 @@ def make_batched_fitter(
 
         derived_objects = jax.vmap(derived_one)
 
-        def derived_draws(samples, arrays, redshift):
+        def derived_draws(samples, arrays, redshift, center):
             # Vmapping over every draw at once would hold every draw's full SED
             # evaluation in memory, so draws go ``derived_draw_block`` at a time.
+            if method == "laplace":
+                def block(s):
+                    one = jax.tree_util.tree_map(lambda v: v[None, ...], s)
+                    result = linearized_values(lambda p: derived_objects(p, arrays, redshift), center, one)
+                    return jax.tree_util.tree_map(lambda v: v[0], result)
+
+                return map_draws(block, samples, derived_draw_block)
             return map_draws(lambda s: derived_objects(s, arrays, redshift), samples, derived_draw_block)
 
         @functools.partial(jax.jit, compiler_options=batch_compiler_options())
@@ -562,7 +569,7 @@ def make_batched_fitter(
                 out["samples"], out["elbo_loss"] = draws, losses[:, -1]
             if derived_sites:
                 out["map"] = {**values, **derived_objects(values, arrays, redshift)}
-                out["samples"] = {**out["samples"], **derived_draws(out["samples"], arrays, redshift)}
+                out["samples"] = {**out["samples"], **derived_draws(out["samples"], arrays, redshift, values)}
             return out
 
         return program

@@ -82,7 +82,10 @@ def test_fit_batch_returns_per_object_results(tmp_path, monkeypatch, method):
     for samples in result.samples:
         logm = np.asarray(samples["log_stellar_mass"])
         assert logm.shape == (n_draws,)
-        assert np.all((logm >= 6.0) & (logm <= 12.0))
+        if method == "laplace":
+            np.testing.assert_allclose(logm + logm[::-1], 2 * np.median(logm))
+        else:
+            assert np.all((logm >= 6.0) & (logm <= 12.0))
     assert "log_stellar_mass_p50" in result.summary_table().colnames
     single = result[1]
     assert single.method == method
@@ -111,6 +114,7 @@ def test_fit_batch_derived_sites(tmp_path, monkeypatch):
     for i, (samples, map_values) in enumerate(zip(result.samples, result.map_values)):
         for site in sites:
             assert np.asarray(samples[site]).shape == (8,)
+            np.testing.assert_allclose(np.median(samples[site]), map_values[site], atol=1e-8)
             assert np.all(np.isfinite(samples[site]))
         # Derived values at the MAP match the per-object model evaluated there.
         ctx = build_model_context(configs[i])

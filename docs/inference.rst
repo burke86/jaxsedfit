@@ -79,10 +79,17 @@ differ from the posterior median by a few tenths of a dex.
 Laplace approximation (``"laplace"``)
 -------------------------------------
 
-The MAP, followed by a Gaussian centred on it whose covariance is the inverse
-Hessian (the curvature) of the negative log posterior. The Gaussian lives in
-NumPyro's unconstrained parameter space, so draws of bounded parameters stay inside
-their priors. ``num_samples`` sets the number of draws.
+Laplace uses first-order propagation around MAP for both parameters and
+model predictions. It computes the Hessian in unconstrained coordinates
+and floors its eigenvalues at one before inversion. For a derived quantity
+with Jacobian J, the resulting covariance is J H⁻¹ Jᵀ. Opposite perturbations
+keep marginal medians at MAP. An odd draw count includes the central point.
+These draws are paired, and Gaussian tails can cross physical bounds.
+
+Use ``predict()`` for model outputs. For a custom JAX function of the sites,
+use ``jaxsedfit.fitting.approximate.linearized_values(fn, center, samples)``
+with the median of each sample array as its center. Applying a nonlinear
+function directly to each draw reintroduces higher-order terms.
 
 .. code-block:: python
 
@@ -102,8 +109,7 @@ a galaxy with good photometry. It is unreliable when:
 * parameters are tied together by a strongly curved degeneracy.
 
 If ``approx_result["hessian_min_eigenvalue"]`` is zero or negative, the Hessian was
-not positive definite. The flat or non-convex directions were then given a very
-wide Gaussian, so treat that object's uncertainties as unreliable.
+not positive definite. Treat that object's uncertainties as unreliable.
 
 Variational inference (``"svi"``)
 ---------------------------------
