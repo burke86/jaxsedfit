@@ -1157,6 +1157,16 @@ def evaluate_joint_spectral_components(
         feii_model = variability_factors.get("feii", 1.0) * feii_model
         balmer_model = variability_factors.get("balmer", 1.0) * balmer_model
         balmer_series_model = variability_factors.get("balmer", 1.0) * balmer_series_model
+    # Apply instrumental throughput after epoch response and absorption.
+    # Keep the latent feature amplitudes used for photometry unchanged.
+    line_broad_model = calibration * line_broad_model
+    line_narrow_model = calibration * line_narrow_model
+    feii_model = calibration * feii_model
+    feii_reference_model = calibration * feii_reference_model
+    balmer_model = calibration * balmer_model
+    balmer_series_model = calibration * balmer_series_model
+    custom_continuum_model = calibration * custom_continuum_model
+    custom_models = {k: calibration * v for k, v in custom_models.items()}
     line_model = line_broad_model + line_narrow_model
     continuum_model = continuum_model + custom_continuum_model
     total = continuum_model + line_model + feii_model + balmer_model

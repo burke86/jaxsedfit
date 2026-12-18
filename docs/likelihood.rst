@@ -117,9 +117,9 @@ describe each one.
      - Gray scale factor per spectrum
      - on with photometry
      - :doc:`spectroscopy`
-   * - Continuum tilt
-     - Power-law correction to the spectral continuum's slope
-     - off
+   * - Spectral tilt
+     - Power-law calibration of all spectral components
+     - on
      - :doc:`spectroscopy`
    * - Instrumental resolution
      - Line-spread function of each spectrum

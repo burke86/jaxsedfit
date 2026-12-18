@@ -268,7 +268,10 @@ def test_nebular_line_selection_leaves_the_joint_model_unchanged(fake_ssp, monke
     monkeypatch.setattr("jaxsedfit.model.joint_spectrum._nebular_lines_reaching_spectrum", lambda *a, **k: None)
     value_all, grad_all = _log_density_and_grad(ctx)
     assert value == value_all
-    np.testing.assert_array_equal(grad, grad_all)
+    # Omitting zero-contribution lines can change the reduction order.
+    # Keep exact log-density parity and bound each gradient in floating-point steps.
+    assert np.isfinite(grad).all() and np.isfinite(grad_all).all()
+    np.testing.assert_array_max_ulp(grad, grad_all, maxulp=2)
 
 
 def test_batched_joint_log_density_with_host_and_nebular(tmp_path, monkeypatch):
