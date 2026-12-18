@@ -143,6 +143,11 @@ catalog points than a Gaussian. Upper limits (``is_upper_limit``) use a one-side
 likelihood. With the host-capture model, the data are compared with the
 aperture-captured model flux (see :doc:`photometry`).
 
+The five SDSS mean fluxes (u_sdss through z_sdss) retain catalog errors
+and use a fixed standard deviation of 5% of the model flux in place of
+the fitted systematic width, AGN mismatch and single-epoch variability.
+Other variance terms remain unchanged. Use these identifiers for means.
+
 The variance terms in `Full likelihood`_:
 
 ``systematics_width`` (:math:`w_{\rm sys}`)
