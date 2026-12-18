@@ -294,6 +294,7 @@ class GalaxyConfig:
     dust_model: str = "dale2014"
     dust_alpha: float = 2.0
     dust_umin: float = 1.0
+    extend_dust: bool = True  # Continue both default E(B-V) densities flat below the break.
 
     def validate(self) -> None:
         """Validate the internal Angstrom wavelength grid and SFH grid."""
