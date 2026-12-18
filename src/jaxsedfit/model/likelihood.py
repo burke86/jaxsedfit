@@ -48,6 +48,9 @@ def photometric_loglike(
     agn_systematics_width=0.0,
     return_diagnostics=False,
     variability_component=None,
+    band_floor_width=None,
+    band_floor_replaces_variability=False,
+    band_agn_width=None,
 ):
     """Evaluate the broadband photometric log-likelihood for one model state.
 
@@ -102,6 +105,14 @@ def photometric_loglike(
     variability_component : jax.Array, optional
         Band fluxes whose square, times the normalized excess variance, gives the
         variability variance. Defaults to ``agn_component`` (the legacy gray term).
+    band_floor_width : array-like, optional
+        Fixed total-flux width per band, NaN where unused, shape (n_filters,). A finite value replaces
+        ``systematics_width`` in that band. None (default) leaves every band unchanged.
+    band_floor_replaces_variability : bool, optional
+        In bands with a finite ``band_floor_width``, leave out the variability variance.
+    band_agn_width : array-like, optional
+        Fixed AGN-template width per band, NaN where unused, shape (n_filters,). A finite value replaces
+        ``agn_systematics_width`` in that band.
     """
     pred_fluxes = jnp.asarray(pred_fluxes, dtype=jnp.float64)
     obs_fluxes = jnp.asarray(obs_fluxes, dtype=jnp.float64)
@@ -140,7 +151,18 @@ def photometric_loglike(
     # Model-uncertainty terms scale with the model flux, as in GRAHSP
     # (dualsampler.chi2_with_norm: sys_variance = (sys_error * model_fluxes)**2).
     # The AGN-template mismatch is an independent contribution.
-    sys_variance = (systematics_width * pred_fluxes) ** 2 + (agn_systematics_width * agn_component) ** 2
+    total_width = systematics_width
+    agn_width = agn_systematics_width
+    if band_floor_width is not None:
+        band_floor_width = jnp.asarray(band_floor_width, dtype=jnp.float64)
+        floor_active = jnp.isfinite(band_floor_width)
+        total_width = jnp.where(floor_active, band_floor_width, systematics_width)
+        if band_floor_replaces_variability:
+            var_variance = jnp.where(floor_active, 0.0, var_variance)
+    if band_agn_width is not None:
+        band_agn_width = jnp.asarray(band_agn_width, dtype=jnp.float64)
+        agn_width = jnp.where(jnp.isfinite(band_agn_width), band_agn_width, agn_systematics_width)
+    sys_variance = (total_width * pred_fluxes) ** 2 + (agn_width * agn_component) ** 2
     if nebular_line_component is not None:
         nebular_line_component = jnp.nan_to_num(nebular_line_component, nan=0.0, posinf=1.0e30, neginf=-1.0e30)
         nebular_line_sigma = jnp.expm1(
@@ -218,6 +240,10 @@ def photometric_loglike(
         "chi2": chi2,
         "n_eff": n_eff,
         "reduced_chi2": reduced_chi2,
+        "sigma_total": jnp.sqrt(jnp.clip(total_variance, 0.0, 1.0e60)),
+        "sigma_total_flux_width": jnp.abs(total_width * pred_fluxes),
+        "sigma_agn_template": jnp.abs(agn_width * agn_component),
+        "sigma_variability": jnp.sqrt(jnp.clip(var_variance, 0.0, 1.0e60)),
     }
 
 

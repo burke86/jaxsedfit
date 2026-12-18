@@ -2604,6 +2604,11 @@ class JAXSEDFit:
 
         config = payload["config"]
         if not isinstance(config, FitConfig):
+            # Preserve the likelihood model in bundles saved before these defaults.
+            likelihood = config.setdefault("likelihood", {})
+            likelihood.setdefault("photometry_band_floor", {})
+            likelihood.setdefault("photometry_band_agn_width", {})
+            likelihood.setdefault("photometry_band_floor_replaces_variability", False)
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")
