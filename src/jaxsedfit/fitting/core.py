@@ -39,7 +39,7 @@ from numpyro.infer.util import initialize_model
 from numpyro.infer.reparam import Reparam
 from numpyro.diagnostics import print_summary as print_diagnostics_summary
 
-from .approximate import gaussian_vi, laplace_draws, latent_sites, site_transforms
+from .approximate import gaussian_vi, laplace_draws, latent_sites, linearized_values, site_transforms
 from ..config import FitConfig, fit_config_from_mapping, serialize_config
 from .inference import nuts_metric_diagnostics, nuts_transition_diagnostics
 from ..model.sed import grahsp_photometric_model
@@ -862,6 +862,7 @@ class JAXSEDFit:
         kind: str,
         rng_key: Any,
         return_sites: Iterable[str] | None = None,
+        center: Mapping[str, Any] | None = None,
     ) -> dict[str, np.ndarray]:
         """Evaluate posterior predictions one draw at a time.
 
@@ -898,11 +899,19 @@ class JAXSEDFit:
                 )
                 for key, value in samples.items()
             }
-            prediction = Predictive(
-                model,
-                posterior_samples=one_draw,
-                return_sites=return_sites,
-            )(draw_rng_key)
+            if center is None:
+                prediction = Predictive(
+                    model,
+                    posterior_samples=one_draw,
+                    return_sites=return_sites,
+                )(draw_rng_key)
+            else:
+                def evaluate(params):
+                    batch = {k: v[None, ...] for k, v in params.items()}
+                    values = Predictive(model, posterior_samples=batch, return_sites=return_sites)(draw_rng_key)
+                    return {k: v[0] for k, v in values.items()}
+
+                prediction = linearized_values(evaluate, center, one_draw)
             host_prediction = {key: np.asarray(value) for key, value in prediction.items()}
 
             if streamed is None:
@@ -1220,8 +1229,13 @@ class JAXSEDFit:
         else:
             draw_samples = self._subset_prediction_samples(samples, max_draws)
             rng_key = jax.random.PRNGKey(self.config.inference.seed + 17)
+            kwargs = {}
+            if (state.approx_result or {}).get("method") == "laplace":
+                # Use the complete paired sample, even for a subset of predictions.
+                kwargs["center"] = {k: jnp.asarray(np.median(v, axis=0)) for k, v in state.samples.items()}
             predictive = self._stream_predictive_draws(
                 draw_samples,
+                **kwargs,
                 kind=kind,
                 rng_key=rng_key,
                 return_sites=return_sites,
@@ -1630,7 +1644,12 @@ class JAXSEDFit:
         staged_steps: int | None = None,
         progress_bar: bool = True,
     ):
-        """Run the MAP, then draw from the Laplace approximation at the MAP.
+        """Run MAP and propagate linearized Laplace uncertainty to physical outputs.
+
+        Parameter draws occur in opposite pairs. Their marginal medians equal
+        the optimized values. Gaussian tails may leave the physical support.
+        Use predict() for model outputs and linearized_values for custom
+        functions of the parameters. Do not use these draws as NUTS starts.
 
         The posterior is approximated by a Gaussian in NumPyro's unconstrained
         parameter space, centred on the MAP with the inverse Hessian of the negative
@@ -2486,6 +2505,8 @@ class JAXSEDFit:
             self._write_hdf5_node(h5f, "mw_ebv", self.context.mw_ebv)
             samples_grp = h5f.create_group("samples")
             self._write_array_group(samples_grp, samples)
+            if (state.approx_result or {}).get("method") == "laplace":
+                self._write_hdf5_node(h5f, "linearized_laplace", state.approx_result)
             if isinstance(state.nuts_result, dict):
                 diagnostics = {
                     key: state.nuts_result[key]
@@ -2600,6 +2621,9 @@ class JAXSEDFit:
                     if "predictive" in h5f
                     else None
                 ),
+                "linearized_laplace": (
+                    cls._read_hdf5_node(h5f, "linearized_laplace") if "linearized_laplace" in h5f else None
+                ),
                 "nuts_diagnostics": (
                     cls._read_hdf5_node(h5f, "nuts_diagnostics")
                     if "nuts_diagnostics" in h5f
@@ -2618,6 +2642,8 @@ class JAXSEDFit:
         predictive = payload.get("predictive")
         fitter.predictive = None if predictive is None else {k: np.asarray(v) for k, v in predictive.items()}
         fitter.nuts_result = payload.get("nuts_diagnostics")
+        if payload.get("linearized_laplace") is not None:
+            fitter._ensure_fit_state().approx_result = payload["linearized_laplace"]
         fitter._saved_summary = payload.get("summary")
         fitter._loaded_posterior_path = posterior_path
         return fitter

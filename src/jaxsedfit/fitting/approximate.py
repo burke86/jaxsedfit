@@ -1,8 +1,8 @@
 """Gaussian posterior approximations around a MAP solution: Laplace and variational.
 
-Both approximations are Gaussian in NumPyro's *unconstrained* parameter space, so
-bounded parameters (e.g. a Uniform prior) map back to draws that respect their
-support. The functions here are pure JAX (no Python branching on data), so the
+Both methods use a Gaussian in unconstrained coordinates. Laplace
+propagates first-order uncertainty, so physical bounds can be exceeded.
+Variational inference applies the full support transform. The functions here are pure JAX (no Python branching on data), so the
 same code serves single-object fits (:meth:`jaxsedfit.JAXSEDFit.fit_laplace`,
 :meth:`jaxsedfit.JAXSEDFit.fit_svi`) and batched fits under ``jax.vmap``
 (:func:`jaxsedfit.fit_batch`).
@@ -62,6 +62,25 @@ def _finite_difference_hessian(potential: Callable, x: jnp.ndarray) -> jnp.ndarr
     return 0.5 * (hess + hess.T)
 
 
+def linearized_values(fn, center, samples):
+    """Push paired parameter draws through the differential of fn at center.
+
+    The leading sample axis is preserved. Use this for nonlinear derived
+    quantities, since evaluating fn separately at each draw adds curvature
+    terms outside the first-order approximation.
+    """
+    value, push = jax.linearize(fn, center)
+    delta = jax.tree_util.tree_map(lambda s, m: s - m, samples, center)
+    response = jax.vmap(push)(delta)
+
+    def add(y, dy):
+        if dy.dtype == jax.dtypes.float0:
+            return jnp.broadcast_to(y, dy.shape)
+        return y + dy
+
+    return jax.tree_util.tree_map(add, value, response)
+
+
 def laplace_draws(
     model: Callable,
     model_args: Sequence[Any],
@@ -107,7 +126,10 @@ def laplace_draws(
     Returns
     -------
     draws : dict
-        Constrained draws per site, with a leading ``num_samples`` axis.
+        First-order draws in physical coordinates with covariance J H⁻¹ Jᵀ.
+        Opposite perturbations keep marginal medians at MAP. Odd counts
+        include the center. Draws can exceed physical bounds and must not
+        be passed through a nonlinear model as ordinary posterior samples.
     min_eigenvalue : jax.Array
         Smallest Hessian eigenvalue; below one means the approximation was regularized.
     """
@@ -121,9 +143,17 @@ def laplace_draws(
     else:
         raise ValueError("hessian must be 'exact' or 'finite_difference'.")
     eigval, eigvec = jnp.linalg.eigh(0.5 * (hess + hess.T))
-    eps = jax.random.normal(rng_key, (num_samples, uflat.size))
-    flat_draws = uflat + (eps / jnp.sqrt(jnp.maximum(eigval, _MIN_EIGENVALUE))) @ eigvec.T
-    draws = jax.vmap(lambda d: {k: t(unravel(d)[k]) for k, t in transforms.items()})(flat_draws)
+    if num_samples < 1:
+        raise ValueError("num_samples must be positive")
+    eps = jax.random.normal(rng_key, (num_samples // 2, uflat.size), dtype=uflat.dtype)
+    step = (eps / jnp.sqrt(jnp.maximum(eigval, _MIN_EIGENVALUE))) @ eigvec.T
+    offsets = jnp.concatenate((step, jnp.zeros((num_samples % 2, uflat.size), uflat.dtype), -step[::-1]))
+
+    def physical(u):
+        sites = unravel(u)
+        return {k: t(sites[k]) for k, t in transforms.items()}
+
+    draws = linearized_values(physical, uflat, uflat + offsets)
     return draws, eigval[0]
 
 
