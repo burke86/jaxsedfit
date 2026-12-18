@@ -1,7 +1,7 @@
 """AGNConfig.spectrum_calibration_on_all_light: scope of the spectral calibration.
 
-Default False (original): the calibration multiplies the supplied continuum (host + disk + torus) and the BAL continuum
-only. True: it also multiplies broad and narrow lines, Fe II, the Balmer continuum and the high-order Balmer lines, i.e.
+False: the calibration multiplies the supplied continuum (host + disk + torus) and the BAL continuum
+only. True (default): it also multiplies broad and narrow lines, Fe II, the Balmer continuum and the high-order Balmer lines, i.e.
 all light in the spectrum, as an instrumental throughput error does. The host is already in the calibrated continuum
 in both cases. The photometric branch does not see the calibration either way.
 """
@@ -35,9 +35,10 @@ def _latent(tr):
     return {k: s["value"] for k, s in tr.items() if s["type"] == "sample" and not s.get("is_observed", False)}
 
 
-def test_defaults_off():
-    assert AGNConfig().spectrum_calibration_on_all_light is False
-    assert SpectralComponentConfig().calibration_on_all_light is False
+def test_defaults_on():
+    assert AGNConfig().fit_spectrum_tilt
+    assert AGNConfig().spectrum_calibration_on_all_light is True
+    assert SpectralComponentConfig().calibration_on_all_light is True
 
 
 def test_on_multiplies_every_component_by_the_calibration():
@@ -67,16 +68,16 @@ def _tilt_config(**agn):
     return cfg
 
 
-def test_joint_model_explicit_off_is_bit_identical(fake_ssp):
+def test_default_matches_explicit_all_light(fake_ssp):
     default = _trace_joint(_tilt_config(), TILT)
-    off = _trace_joint(_tilt_config(spectrum_calibration_on_all_light=False), _latent(default))
+    on = _trace_joint(_tilt_config(spectrum_calibration_on_all_light=True), _latent(default))
     for name, site in default.items():
         if site["type"] in ("sample", "deterministic"):
-            np.testing.assert_array_equal(np.asarray(off[name]["value"]), np.asarray(site["value"]), err_msg=name)
+            np.testing.assert_array_equal(np.asarray(on[name]["value"]), np.asarray(site["value"]), err_msg=name)
 
 
 def test_joint_model_on_leaves_the_photometry_unchanged(fake_ssp):
     default = _trace_joint(_tilt_config(), TILT)
-    on = _trace_joint(_tilt_config(spectrum_calibration_on_all_light=True), _latent(default))
+    off = _trace_joint(_tilt_config(spectrum_calibration_on_all_light=False), _latent(default))
     for name in ("pred_fluxes", "spec_continuum_model_fluxes", "spec_disk_model_fluxes", "spec_host_model_fluxes"):
-        np.testing.assert_array_equal(np.asarray(on[name]["value"]), np.asarray(default[name]["value"]), err_msg=name)
+        np.testing.assert_array_equal(np.asarray(off[name]["value"]), np.asarray(default[name]["value"]), err_msg=name)

@@ -99,7 +99,7 @@ class SpectralComponentConfig:
     use_feii: bool = False
     use_balmer_continuum: bool = False
     multiplicative_tilt: bool = False
-    calibration_on_all_light: bool = False
+    calibration_on_all_light: bool = True
     tied_lines: bool = True
     line_table: Sequence[Any] | None = None
     line_prior_config: Mapping[str, Any] | None = None
