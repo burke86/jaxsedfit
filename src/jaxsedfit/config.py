@@ -663,6 +663,7 @@ class InferenceConfig:
     ns_max_likelihood_evals: int | None = None
     ns_efficiency_threshold: float | None = None
     seed: int = 0
+    map_screen_starts: int = 16  # Short full-model searches before staged MAP. Zero disables screening.
 
 
 @dataclass
