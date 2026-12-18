@@ -435,6 +435,7 @@ def _evaluate_spectral_components(
         use_feii=bool(spectral_cfg.fit_feii),
         use_balmer_continuum=bool(spectral_cfg.fit_balmer_continuum),
         multiplicative_tilt=bool(spectral_cfg.fit_spectrum_tilt),
+        calibration_on_all_light=bool(getattr(spectral_cfg, "spectrum_calibration_on_all_light", False)),
         line_table=spectral_cfg.line_table,
         line_prior_config=line_prior_config,
         line_flux_scale_mjy=float(spectral_cfg.line_flux_scale_mjy),

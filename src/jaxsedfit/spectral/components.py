@@ -99,6 +99,7 @@ class SpectralComponentConfig:
     use_feii: bool = False
     use_balmer_continuum: bool = False
     multiplicative_tilt: bool = False
+    calibration_on_all_light: bool = False
     tied_lines: bool = True
     line_table: Sequence[Any] | None = None
     line_prior_config: Mapping[str, Any] | None = None
@@ -1157,6 +1158,17 @@ def evaluate_joint_spectral_components(
         feii_model = variability_factors.get("feii", 1.0) * feii_model
         balmer_model = variability_factors.get("balmer", 1.0) * balmer_model
         balmer_series_model = variability_factors.get("balmer", 1.0) * balmer_series_model
+    if cfg.calibration_on_all_light:
+        # Apply instrumental throughput after epoch response and absorption.
+        # Keep the latent feature amplitudes used for photometry unchanged.
+        line_broad_model = calibration * line_broad_model
+        line_narrow_model = calibration * line_narrow_model
+        feii_model = calibration * feii_model
+        feii_reference_model = calibration * feii_reference_model
+        balmer_model = calibration * balmer_model
+        balmer_series_model = calibration * balmer_series_model
+        custom_continuum_model = calibration * custom_continuum_model
+        custom_models = {k: calibration * v for k, v in custom_models.items()}
     line_model = line_broad_model + line_narrow_model
     continuum_model = continuum_model + custom_continuum_model
     total = continuum_model + line_model + feii_model + balmer_model
