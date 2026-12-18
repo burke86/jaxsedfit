@@ -394,7 +394,8 @@ class AGNConfig:
     fit_lines: bool = True
     tied_lines: bool = True
     use_smart_line_priors: bool = True
-    fit_spectrum_tilt: bool = False
+    fit_spectrum_tilt: bool = True
+    spectrum_calibration_on_all_light: bool = True
     line_flux_scale_mjy: float = 1.0
     # Velocity margin [km/s] around the spectral coverage used to activate
     # spectral Fe II / line-table coverage ranges and to bookkeep the native SED
