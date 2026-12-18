@@ -6,7 +6,7 @@ from jaxsedfit.model.dustlaw import ExtendedLogEBV
 
 
 def test_extended_dust():
-    assert not GalaxyConfig().extend_dust
+    assert GalaxyConfig().extend_dust
     prior = ExtendedLogEBV()
     x = np.linspace(-40, np.log(10), 100001)
     mass = np.exp(prior.log_prob((x[:-1] + x[1:]) / 2)).sum() * np.diff(x)[0]

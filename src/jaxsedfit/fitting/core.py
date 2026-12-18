@@ -2604,6 +2604,9 @@ class JAXSEDFit:
 
         config = payload["config"]
         if not isinstance(config, FitConfig):
+            # Preserve the galaxy model in bundles saved before these defaults.
+            galaxy = config.setdefault("galaxy", {})
+            galaxy.setdefault("extend_dust", False)
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")
