@@ -64,3 +64,14 @@ def test_diagnostic_sigmas_match_terms():
     assert np.isclose(float(d["sigma_total_flux_width"][1]), SW * PRED[1])
     tot = ERR ** 2 + np.asarray(d["sigma_total_flux_width"]) ** 2 + np.asarray(d["sigma_agn_template"]) ** 2 + np.asarray(d["sigma_variability"]) ** 2
     assert np.allclose(np.asarray(d["sigma_total"]) ** 2, tot)
+
+
+def test_sdss_mean_photometry_defaults():
+    from jaxsedfit.config import LikelihoodConfig
+
+    cfg = LikelihoodConfig()
+    assert cfg.photometry_band_floor == {f"{b}_sdss": 0.05 for b in "ugriz"}
+    assert cfg.photometry_band_agn_width == {f"{b}_sdss": 0.0 for b in "ugriz"}
+    assert cfg.photometry_band_floor_replaces_variability
+    cfg.photometry_band_floor.clear()
+    assert len(LikelihoodConfig().photometry_band_floor) == 5
