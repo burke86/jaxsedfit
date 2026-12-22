@@ -62,3 +62,23 @@ def test_invalid_start_cannot_win(monkeypatch, all_bad):
         fit.fit_map(staged=False, steps=3)
         assert fit.map_result["best_start"] == 2
         assert [s["finite"] for s in fit.map_result["starts"]] == [False, False, True, True]
+
+
+def test_refined_laplace_recovers_gaussian_after_one_adam_step(monkeypatch, tmp_path):
+    def model(context, **kwargs):
+        x = numpyro.sample("x", dist.Normal(0., 1.))
+        numpyro.sample("y", dist.Normal(x, 1.), obs=4.)
+
+    monkeypatch.setattr(core, "grahsp_photometric_model", model)
+    monkeypatch.setattr(core, "build_model_context", lambda cfg: SimpleNamespace(mw_ebv=0.))
+    fit = JAXSEDFit(_minimal_config())
+    fit.fit_laplace(steps=1, staged=False, num_samples=4000, progress_bar=False)
+    records = fit.map_result["starts"]
+    assert len(records) == 4
+    assert all(s["certified"] and s["iterations"] > 0 for s in records)
+    assert all(s["loss"] < s["initial_potential"] for s in records)
+    assert fit.approx_result["hessian_min_eigenvalue"] == pytest.approx(2.)
+    assert np.median(fit.samples["x"]) == pytest.approx(2., abs=1e-5)
+    assert np.var(fit.samples["x"]) == pytest.approx(.5, abs=.06)
+    with h5py.File(fit.save(tmp_path), "r") as handle:
+        assert "linearized_laplace" in handle and "map_starts" in handle

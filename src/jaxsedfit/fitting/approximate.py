@@ -142,6 +142,11 @@ def laplace_draws(
         hess = _finite_difference_hessian(potential, uflat)
     else:
         raise ValueError("hessian must be 'exact' or 'finite_difference'.")
+    return _draw_from_hessian(uflat, hess, unravel, transforms, num_samples, rng_key)
+
+
+def _draw_from_hessian(uflat, hess, unravel, transforms, num_samples, rng_key):
+    """Reuse the certified curvature without a second compilation or inversion."""
     eigval, eigvec = jnp.linalg.eigh(0.5 * (hess + hess.T))
     if num_samples < 1:
         raise ValueError("num_samples must be positive")

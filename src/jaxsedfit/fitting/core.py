@@ -39,7 +39,7 @@ from numpyro.infer.util import initialize_model
 from numpyro.infer.reparam import Reparam
 from numpyro.diagnostics import print_summary as print_diagnostics_summary
 
-from .approximate import gaussian_vi, laplace_draws, latent_sites, linearized_values, site_transforms
+from .approximate import _draw_from_hessian, gaussian_vi, latent_sites, linearized_values, site_transforms
 from ..config import FitConfig, fit_config_from_mapping, serialize_config
 from .inference import nuts_metric_diagnostics, nuts_transition_diagnostics
 from ..model.sed import grahsp_photometric_model
@@ -894,6 +894,18 @@ class JAXSEDFit:
         return_sites = tuple(return_sites)
         streamed: dict[str, np.ndarray] | None = None
 
+        if center is not None:
+            # Trace the first-order predictive model only once, keeping the
+            # memory bound of the one-draw stream for long spectra.
+            @jax.jit
+            def predict_linear(key, center_point, draw):
+                def evaluate(params):
+                    batch = {k: v[None, ...] for k, v in params.items()}
+                    values = Predictive(model, posterior_samples=batch, return_sites=return_sites)(key)
+                    return {k: v[0] for k, v in values.items()}
+
+                return linearized_values(evaluate, center_point, draw)
+
         for draw_index, draw_rng_key in enumerate(rng_keys):
             one_draw = {
                 key: (
@@ -910,12 +922,7 @@ class JAXSEDFit:
                     return_sites=return_sites,
                 )(draw_rng_key)
             else:
-                def evaluate(params):
-                    batch = {k: v[None, ...] for k, v in params.items()}
-                    values = Predictive(model, posterior_samples=batch, return_sites=return_sites)(draw_rng_key)
-                    return {k: v[0] for k, v in values.items()}
-
-                prediction = linearized_values(evaluate, center, one_draw)
+                prediction = predict_linear(draw_rng_key, center, one_draw)
             host_prediction = {key: np.asarray(value) for key, value in prediction.items()}
 
             if streamed is None:
@@ -1505,6 +1512,9 @@ class JAXSEDFit:
             optimization is enabled and the final full MAP solution. The same
             SED plotting style used for posterior results is used here.
         """
+        return self._fit_map(steps, learning_rate, progress_bar, staged, staged_steps, plot_init)
+
+    def _fit_map(self, steps, learning_rate, progress_bar, staged, staged_steps, plot_init, refiner=None):
         self._reset_fit_state()
         steps = int(self.config.inference.map_steps if steps is None else steps)
         learning_rate = float(self.config.inference.learning_rate if learning_rate is None else learning_rate)
@@ -1558,12 +1568,30 @@ class JAXSEDFit:
                 "tail_finite": bool(np.isfinite(tail).all()),
                 "tail_loss_change": float(score - tail[0]),
             })
+            curvature = None
+            if refiner is not None:
+                record = starts[-1]
+                record.update(adam_loss=score, certified=False, loss=float("inf"))
+                if not finite:
+                    continue
+                try:
+                    point, score, checks, curvature = refiner.refine(point)
+                except (FloatingPointError, np.linalg.LinAlgError) as exc:
+                    record.update(finite=False, error=str(exc))
+                    continue
+                record.update(checks, loss=score, finite=bool(np.isfinite(score)))
+                if not checks["certified"]:
+                    continue
             if finite and score < best_loss:
                 best_loss = score
-                winner = index, result, point, warmup, initial
+                winner = index, result, point, warmup, initial, curvature
         if winner is None:
+            if refiner is not None:
+                raise RuntimeError(f"No certified Laplace mode in four starts: {starts}")
             raise RuntimeError("No finite MAP solution in four starts")
-        best_start, svi_result, median, stage1_result, stage1_median = winner
+        best_start, svi_result, median, stage1_result, stage1_median, curvature = winner
+        if refiner is not None:
+            refiner.winning_curvature = curvature
         if plot_init and staged:
             self._plot_map_initialization(
                 stage1_median,
@@ -1582,6 +1610,8 @@ class JAXSEDFit:
             "losses": np.asarray(getattr(svi_result, "losses", [])),
             "staged": bool(staged),
         }
+        if refiner is not None:
+            self.map_result["adam_params"] = self.map_result.pop("params")
         if stage1_result is not None and stage1_median is not None:
             self.map_result["stage1"] = {
                 "params": stage1_result.params,
@@ -1685,7 +1715,8 @@ class JAXSEDFit:
 
         The posterior is approximated by a Gaussian in NumPyro's unconstrained
         parameter space, centred on the MAP with the inverse Hessian of the negative
-        log posterior as covariance. This is fast (one Hessian after the MAP) and
+        log posterior as covariance. Each of four Adam starts is refined with curvature-scaled L-BFGS-B.
+        The best certified Hessian is reused. The approximation is
         accurate for well-constrained, near-Gaussian posteriors; it is not reliable
         for multimodal posteriors or parameters pushed against a prior bound.
 
@@ -1706,13 +1737,15 @@ class JAXSEDFit:
             was not positive definite and flat directions were regularized.
         """
         num_samples = int(self.config.inference.num_samples if num_samples is None else num_samples)
-        map_result, model, transforms = self._map_for_gaussian_approx(
-            steps=steps, learning_rate=learning_rate, staged=staged, staged_steps=staged_steps, progress_bar=progress_bar
-        )
+        from .refinement import LaplaceRefiner
+
+        refiner = LaplaceRefiner(self._model)
+        self._fit_map(steps, learning_rate, progress_bar, staged, staged_steps, None, refiner)
+        map_result = self.map_result
         key = jax.random.PRNGKey(self.config.inference.seed + 2)
-        draws, min_eig = jax.jit(
-            lambda k: laplace_draws(model, (), map_result["median"], transforms, num_samples, k)
-        )(key)
+        draws, min_eig = _draw_from_hessian(
+            *refiner.winning_curvature, refiner.unravel, refiner.transforms, num_samples, key
+        )
         self._fit_state = _FitState(map_result=map_result, method="laplace")
         self._fit_state.approx_result = {"method": "laplace", "hessian_min_eigenvalue": float(min_eig)}
         self.samples = {k: np.asarray(v) for k, v in draws.items()}

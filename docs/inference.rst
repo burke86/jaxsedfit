@@ -105,8 +105,18 @@ function directly to each draw reintroduces higher-order terms.
    result = fitter.fit()
    fitter.approx_result["hessian_min_eigenvalue"]
 
-The Laplace approximation costs one Hessian after the MAP, which is negligible next
-to the optimization. It is accurate when the posterior is close to Gaussian around
+For single-object Laplace fits, each of the four full Adam solutions is
+refined by curvature-scaled L-BFGS-B in the unconstrained coordinates of
+the Laplace density, including the log Jacobian. This changes the objective
+from the Adam initialization. Compare final losses only with each other.
+The lowest certified loss wins. Each start records the initial potential,
+iteration count, gradient, curvature and estimated remaining improvement.
+The fit fails if no start passes the gradient, decrement and curvature checks.
+The selected Hessian is reused for uncertainty propagation. Refinement can
+require several Hessian evaluations per start. Batched fits do not run this
+single-object refinement.
+
+The approximation is accurate when the posterior is close to Gaussian around
 its peak, which is typical for well-measured quantities such as the stellar mass of
 a galaxy with good photometry. It is unreliable when:
 
