@@ -62,7 +62,10 @@ MAP (``"map"``)
 
 The maximum a posteriori point: the most probable parameters given the data and the
 priors. It is found with Adam (``map_steps``, ``learning_rate``). When
-``staged_map=True`` (the default), a first stage fits the smooth continuum without
+``staged_map=True`` (the default), the single-object fitter first screens
+16 candidates using short full-model searches. It uses the best finite
+candidate to initialize Adam and keeps its line parameters for the full fit.
+These searches do not count as full optimizations. The first Adam stage fits the smooth continuum without
 emission lines (``staged_steps``, default ``map_steps // 3``) and the second stage
 fits the full model from there.
 

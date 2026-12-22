@@ -17,7 +17,7 @@ def screen(model, seed, starts):
     optimization. The first candidate starts at the prior median estimate.
     """
     if not isinstance(starts, int) or starts < 1:
-        raise ValueError("map_screen_starts must be a positive integer when enabled")
+        raise ValueError("The number of screening candidates must be positive")
 
     info = initialize_model(
         jax.random.PRNGKey(seed), model, init_strategy=init_to_median(num_samples=15)

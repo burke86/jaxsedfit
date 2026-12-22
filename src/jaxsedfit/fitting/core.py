@@ -1495,22 +1495,20 @@ class JAXSEDFit:
         stage1_median = None
         init_values = None
         if staged:
-            starts = getattr(self.config.inference, "map_screen_starts", 0)
-            if starts:
-                from .screen import screen
+            from .screen import screen
 
-                init_values = screen(self._model, self.config.inference.seed, starts)
+            init_values = screen(self._model, self.config.inference.seed, 16)
             continuum_steps = int(max(1, steps // 3) if staged_steps is None else staged_steps)
             stage1_result, stage1_median = self._run_map_svi(
                 self._continuum_init_model,
-                **({"init_values": init_values} if init_values is not None else {}),
+                init_values=init_values,
                 steps=continuum_steps,
                 learning_rate=learning_rate,
                 progress_bar=progress_bar,
                 rng_seed=self.config.inference.seed,
             )
             # Keep the winning line parameters absent from the continuum stage.
-            init_values = {**(init_values or {}), **{k: np.asarray(v) for k, v in stage1_median.items()}}
+            init_values = {**init_values, **{k: np.asarray(v) for k, v in stage1_median.items()}}
             if plot_init:
                 self._plot_map_initialization(
                     stage1_median,
@@ -2611,6 +2609,7 @@ class JAXSEDFit:
 
         config = payload["config"]
         if not isinstance(config, FitConfig):
+            config.get("inference", {}).pop("map_screen_starts", None)
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")

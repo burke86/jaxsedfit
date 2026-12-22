@@ -819,12 +819,20 @@ def test_fit_map_plot_init_plots_both_staged_map_solutions(monkeypatch):
         params = {"x": np.array(0.0)}
         losses = np.array([1.0])
 
+    initializations = []
+
+    def mock_screen(model, seed, starts):
+        assert seed == fitter.config.inference.seed and starts == 16
+        return {"line": np.array(2.0)}
+
+    monkeypatch.setattr("jaxsedfit.fitting.screen.screen", mock_screen)
     medians = iter(({"stage1": np.array(1.0)}, {"stage2": np.array(2.0)}))
-    monkeypatch.setattr(
-        fitter,
-        "_run_map_svi",
-        lambda *args, **kwargs: (_SVIResult(), next(medians)),
-    )
+
+    def mock_stage(*args, **kwargs):
+        initializations.append(kwargs["init_values"])
+        return _SVIResult(), next(medians)
+
+    monkeypatch.setattr(fitter, "_run_map_svi", mock_stage)
     monkeypatch.setattr(
         fitter,
         "_plot_map_initialization",
@@ -832,6 +840,7 @@ def test_fit_map_plot_init_plots_both_staged_map_solutions(monkeypatch):
     )
 
     fitter.fit_map(progress_bar=False)
+    assert initializations == [{"line": 2.0}, {"line": 2.0, "stage1": 1.0}]
 
     assert [call[1]["attr_prefix"] for call in calls] == ["init_stage1", "init_stage2"]
     assert calls[0][1]["include_sed_agn_features"] is True
