@@ -605,3 +605,40 @@ def test_jaxsedfit_corner_and_trace_methods_delegate(monkeypatch):
     assert calls["corner"][1]["output_path"] == "result_corner.pdf"
     assert calls["trace"][0] is fitter
     assert calls["trace"][1]["output_path"] == "result_trace.pdf"
+
+
+def test_spectrum_limits_follow_valid_pixels_and_mark_each_peak():
+    from jaxsedfit.plotting.spectral import _scale_spectrum_panel
+
+    wave = np.arange(1000, dtype=float)
+    flux = np.full_like(wave, 10.0)
+    flux[20:23] = [100, 500, 200]
+    flux[700] = 1000
+    flux[2] = np.nan
+    wave[6] = np.nan
+    flux[6] = 2000
+    fig, (ax, resid) = plt.subplots(2, sharex=True)
+    try:
+        ax.plot(wave, flux)
+        resid.set_ylim(-5, 5)
+        xlim = ax.get_xlim()
+        _scale_spectrum_panel(ax, wave, flux)
+        np.testing.assert_allclose(ax.get_ylim(), [-0.495, 11])
+        np.testing.assert_allclose(ax.collections[0].get_offsets(), [[21, 11], [700, 11]])
+        np.testing.assert_allclose(ax.get_xlim(), xlim)
+        np.testing.assert_allclose(resid.get_ylim(), [-5, 5])
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("value", [np.nan, 0.0, -1.0])
+def test_unusable_spectrum_preserves_axis_limits(value):
+    from jaxsedfit.plotting.spectral import _scale_spectrum_panel
+
+    fig, ax = plt.subplots()
+    try:
+        ax.set_ylim(-10, 10)
+        _scale_spectrum_panel(ax, np.arange(20), np.full(20, value))
+        np.testing.assert_allclose(ax.get_ylim(), [-10, 10])
+    finally:
+        plt.close(fig)
