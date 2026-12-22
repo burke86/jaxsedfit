@@ -13,7 +13,13 @@ class LaplaceRefiner:
 
     def __init__(self, model):
         self.model = model
-        self.transforms = site_transforms(latent_sites(model))
+        sites = latent_sites(model)
+        self.transforms = site_transforms(sites)
+        # Use the same change of variables for refinement, curvature and draws.
+        for name, site in sites.items():
+            transform = getattr(site["fn"], "laplace_transform", None)
+            if transform is not None:
+                self.transforms[name] = transform()
         self.unravel = None
 
     def refine(self, point):
