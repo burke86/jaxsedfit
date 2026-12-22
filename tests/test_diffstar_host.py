@@ -821,16 +821,12 @@ def test_fit_map_plot_init_plots_both_staged_map_solutions(monkeypatch):
 
     initializations = []
 
-    def mock_screen(model, seed, starts):
-        assert seed == fitter.config.inference.seed and starts == 16
-        return {"line": np.array(2.0)}
-
-    monkeypatch.setattr("jaxsedfit.fitting.screen.screen", mock_screen)
-    medians = iter(({"stage1": np.array(1.0)}, {"stage2": np.array(2.0)}))
-
-    def mock_stage(*args, **kwargs):
-        initializations.append(kwargs["init_values"])
-        return _SVIResult(), next(medians)
+    def mock_stage(model, **kwargs):
+        seed = kwargs["rng_seed"]
+        if model == fitter._continuum_init_model:
+            return _SVIResult(), {"stage1": np.array(seed)}, 0.0
+        initializations.append(kwargs["init_values"]["stage1"])
+        return _SVIResult(), {"stage2": np.array(seed)}, abs(seed - fitter.config.inference.seed - 21)
 
     monkeypatch.setattr(fitter, "_run_map_svi", mock_stage)
     monkeypatch.setattr(
@@ -840,7 +836,11 @@ def test_fit_map_plot_init_plots_both_staged_map_solutions(monkeypatch):
     )
 
     fitter.fit_map(progress_bar=False)
-    assert initializations == [{"line": 2.0}, {"line": 2.0, "stage1": 1.0}]
+    base = fitter.config.inference.seed
+    assert initializations == [base, base + 10, base + 20, base + 30]
+    assert calls[0][0]["stage1"] == base + 20
+    assert calls[1][0]["stage2"] == base + 21
+    assert fitter.map_result["best_start"] == 2
 
     assert [call[1]["attr_prefix"] for call in calls] == ["init_stage1", "init_stage2"]
     assert calls[0][1]["include_sed_agn_features"] is True

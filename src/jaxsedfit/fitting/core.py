@@ -243,7 +243,7 @@ def _print_physical_nuts_summary(mcmc, replacements):
         )
 
 
-def _run_svi_steps(svi, rng_key, num_steps, *, progress_bar=False):
+def _run_svi_steps(svi, rng_key, num_steps, *, progress_bar=False, updates):
     """Run ``num_steps`` SVI updates from a Python loop over one jit-compiled step.
 
     ``SVI.run(progress_bar=False)`` puts all the steps inside one ``lax.scan``. XLA then
@@ -254,7 +254,11 @@ def _run_svi_steps(svi, rng_key, num_steps, *, progress_bar=False):
     from numpyro.infer.svi import SVIRunResult
 
     svi_state = svi.init(rng_key)
-    update = jax.jit(svi.update)
+    # AutoDelta initialization changes the initial state, not the update.
+    # Reuse the compiled update only within this fit and this model stage.
+    if svi.model not in updates:
+        updates[svi.model] = jax.jit(svi.update)
+    update = updates[svi.model]
     losses = []
     steps = range(int(num_steps))
     if progress_bar:
@@ -1398,6 +1402,8 @@ class JAXSEDFit:
             "losses": np.asarray(map_result.get("losses", [])),
             "staged": bool(map_result.get("staged", False)),
         }
+        if "starts" in map_result:
+            compact_result.update(starts=map_result["starts"], best_start=map_result["best_start"])
         self.map_result = compact_result
         self.samples = {
             key: value[None, ...]
@@ -1415,8 +1421,9 @@ class JAXSEDFit:
         learning_rate: float,
         progress_bar: bool,
         rng_seed: int,
+        updates: dict,
         init_values: dict[str, Any] | None = None,
-    ) -> tuple[Any, dict[str, Any]]:
+    ) -> tuple[Any, dict[str, Any], float]:
         """Run one Optax/NumPyro AutoDelta MAP stage.
 
         Parameters
@@ -1431,6 +1438,8 @@ class JAXSEDFit:
             If True, show the SVI progress bar.
         rng_seed : int
             Seed for the SVI PRNG key.
+        updates : dict
+            Compiled steps shared by the four starts of this fit.
         init_values : dict[str, Any], optional
             Initial site values for the AutoDelta guide; None uses defaults.
         """
@@ -1444,9 +1453,11 @@ class JAXSEDFit:
         optimizer = optax_to_numpyro(optax.adam(learning_rate))
         svi = SVI(model_fn, guide, optimizer, loss=Trace_ELBO())
         rng_key = jax.random.PRNGKey(rng_seed)
-        svi_result = _run_svi_steps(svi, rng_key, steps, progress_bar=progress_bar)
+        svi_result = _run_svi_steps(svi, rng_key, steps, progress_bar=progress_bar, updates=updates)
         median = guide.median(svi_result.params)
-        return svi_result, median
+        # SVI.update returns the loss *before* its parameter update. Score
+        # the actual final point under the full model for selection.
+        return svi_result, median, float(svi.evaluate(svi_result.state))
 
     def fit_map(
         self,
@@ -1457,7 +1468,7 @@ class JAXSEDFit:
         staged_steps: int | None = None,
         plot_init: bool | None = None,
     ):
-        """Run the Optax/NumPyro MAP optimization path.
+        """Run four independent MAP optimizations and retain the lowest finite final loss.
 
         Parameters
         ----------
@@ -1491,44 +1502,67 @@ class JAXSEDFit:
         )
         if staged_steps is None:
             staged_steps = self.config.inference.staged_steps
-        stage1_result = None
-        stage1_median = None
-        init_values = None
-        if staged:
-            from .screen import screen
-
-            init_values = screen(self._model, self.config.inference.seed, 16)
-            continuum_steps = int(max(1, steps // 3) if staged_steps is None else staged_steps)
-            stage1_result, stage1_median = self._run_map_svi(
-                self._continuum_init_model,
-                init_values=init_values,
-                steps=continuum_steps,
+        if steps < 1:
+            raise ValueError("MAP requires at least one full-model step")
+        continuum_steps = int(max(1, steps // 3) if staged_steps is None else staged_steps)
+        updates = {}
+        starts = []
+        winner = None
+        best_loss = np.inf
+        for index in range(4):
+            seed = int(self.config.inference.seed) + 10 * index
+            warmup = None
+            initial = None
+            if staged:
+                warmup, initial, _ = self._run_map_svi(
+                    self._continuum_init_model,
+                    steps=continuum_steps,
+                    learning_rate=learning_rate,
+                    progress_bar=progress_bar,
+                    rng_seed=seed,
+                    updates=updates,
+                )
+            full_seed = seed + int(staged)
+            result, point, score = self._run_map_svi(
+                self._model,
+                steps=steps,
                 learning_rate=learning_rate,
                 progress_bar=progress_bar,
-                rng_seed=self.config.inference.seed,
+                rng_seed=full_seed,
+                init_values=initial,
+                updates=updates,
             )
-            # Keep the winning line parameters absent from the continuum stage.
-            init_values = {**init_values, **{k: np.asarray(v) for k, v in stage1_median.items()}}
-            if plot_init:
-                self._plot_map_initialization(
-                    stage1_median,
-                    stage_name="Stage 1 continuum/host MAP initialization",
-                    attr_prefix="init_stage1",
-                    include_sed_agn_features=True,
-                    include_spectral_features=True,
-                    include_spectral_lines=False,
-                    include_spectral_bal=False,
-                )
-
-        svi_result, median = self._run_map_svi(
-            self._model,
-            steps=steps,
-            learning_rate=learning_rate,
-            progress_bar=progress_bar,
-            rng_seed=self.config.inference.seed + (1 if staged else 0),
-            init_values=init_values,
-        )
+            losses = np.asarray(result.losses)
+            finite = bool(np.isfinite(score) and all(np.isfinite(v).all() for v in point.values()))
+            tail = losses[-100:]
+            starts.append({
+                "seed": seed,
+                "full_seed": full_seed,
+                "loss": score,
+                "finite": finite,
+                "steps": len(losses),
+                "tail_finite": bool(np.isfinite(tail).all()),
+                "tail_loss_change": float(score - tail[0]),
+            })
+            if finite and score < best_loss:
+                best_loss = score
+                winner = index, result, point, warmup, initial
+        if winner is None:
+            raise RuntimeError("No finite MAP solution in four starts")
+        best_start, svi_result, median, stage1_result, stage1_median = winner
+        if plot_init and staged:
+            self._plot_map_initialization(
+                stage1_median,
+                stage_name="Stage 1 continuum/host MAP initialization",
+                attr_prefix="init_stage1",
+                include_sed_agn_features=True,
+                include_spectral_features=True,
+                include_spectral_lines=False,
+                include_spectral_bal=False,
+            )
         self.map_result = {
+            "starts": starts,
+            "best_start": best_start,
             "params": svi_result.params,
             "median": median,
             "losses": np.asarray(getattr(svi_result, "losses", [])),
@@ -2484,6 +2518,10 @@ class JAXSEDFit:
             self._write_hdf5_node(h5f, "mw_ebv", self.context.mw_ebv)
             samples_grp = h5f.create_group("samples")
             self._write_array_group(samples_grp, samples)
+            if state.map_result and "starts" in state.map_result:
+                self._write_hdf5_node(h5f, "map_starts", {
+                    "starts": state.map_result["starts"], "best_start": state.map_result["best_start"]
+                })
             if isinstance(state.nuts_result, dict):
                 diagnostics = {
                     key: state.nuts_result[key]

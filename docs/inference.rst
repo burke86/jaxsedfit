@@ -61,13 +61,16 @@ MAP (``"map"``)
 ---------------
 
 The maximum a posteriori point: the most probable parameters given the data and the
-priors. It is found with Adam (``map_steps``, ``learning_rate``). When
-``staged_map=True`` (the default), the single-object fitter first screens
-16 candidates using short full-model searches. It uses the best finite
-candidate to initialize Adam and keeps its line parameters for the full fit.
-These searches do not count as full optimizations. The first Adam stage fits the smooth continuum without
-emission lines (``staged_steps``, default ``map_steps // 3``) and the second stage
-fits the full model from there.
+priors. The single-object fitter runs four complete Adam optimizations
+with seeds spaced by ten, starting at the configured seed. Each start
+uses the full ``map_steps`` budget. With ``staged_map=True``, each start
+first fits the continuum for ``staged_steps`` (default ``map_steps // 3``).
+The lowest finite negative log posterior after the last full-model update
+wins. The fitter records the scores, seeds and loss changes in
+``map_result["starts"]`` and the selected index in ``map_result["best_start"]``.
+The saved HDF5 bundle includes these diagnostics under ``map_starts``.
+Call ``fit_map`` once per object. An outer restart loop would multiply the
+number of optimizations.
 
 .. code-block:: python
 
