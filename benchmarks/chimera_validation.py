@@ -79,10 +79,13 @@ QUANTITIES = {
         site="log_sfr_fit", truth="log_sfr_truth", offset=0.0, title="Star formation rate",
         label=r"\log_{10}({\rm SFR}/M_\odot\,{\rm yr}^{-1})", delta=r"$\Delta\log {\rm SFR}$ [dex]",
         plot="chimera_dsfr_vs_sfr.png", unscored_label="quiescent host (not scored)",
-        note="Scored on star-forming hosts (true log sSFR > −11); quiescent hosts are plotted as open circles.",
+        note="Scored on star-forming hosts (true log sSFR > −11); quiescent hosts are plotted as open circles. Fitted log sSFR is floored at −12.",
     ),
 }
 SFR_MIN_LOG_SSFR = -11.0
+# Below this fitted sSFR the young stars add almost no light, so the data do not
+# constrain how far down log SFR goes. Residuals use the fitted SFR floored here.
+SFR_FLOOR_LOG_SSFR = -12.0
 COMMENT_MARKER = "jaxsedfit Chimera validation"
 RUN_TITLES = {"photometry": "Photometry only", "joint": "Photometry + spectra"}
 SHORT_TITLES = {"log_stellar_mass": "M★", "log_lbol_agn": "L<sub>bol</sub> dered.",
@@ -267,10 +270,17 @@ def _in_metrics(result, name) -> bool:
     return True
 
 
+def _residual(result, name) -> float:
+    fit = result[f"{name}_fit"]
+    if name == "log_sfr":
+        fit = np.maximum(fit, result["log_stellar_mass_fit"] + SFR_FLOOR_LOG_SSFR)
+    return fit - result[f"{name}_truth"]
+
+
 def compute_metrics(results, name) -> list[dict]:
     metrics = []
     for b, (lo, hi) in enumerate(zip(LUMINOSITY_BIN_EDGES[:-1], LUMINOSITY_BIN_EDGES[1:])):
-        res = np.array([r[f"{name}_fit"] - r[f"{name}_truth"]
+        res = np.array([_residual(r, name)
                         for r in results if r["luminosity_bin_index"] == b and _in_metrics(r, name)])
         # Non-finite and catastrophic residuals are failed fits.
         cut = QUANTITIES[name].get("catastrophic_dex", CATASTROPHIC_DEX)

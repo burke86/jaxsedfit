@@ -50,23 +50,45 @@ def test_joint_validation_attaches_each_objects_spectrum(tmp_path):
     assert all(not cfg.spectroscopy_list for cfg in cv._configs(rows, str(ssp), 10, 5e-3))
 
 
-def test_validation_metrics_drop_catastrophic_fits_from_rms():
+def _load_chimera_validation():
     import importlib.util
 
     path = Path(__file__).resolve().parents[1] / "benchmarks" / "chimera_validation.py"
     spec = importlib.util.spec_from_file_location("chimera_validation", path)
     cv = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cv)
+    return cv
 
-    # Ten fits 0.1 dex off, one 0.8 dex outlier, and one broken fit whose SFR collapsed.
+
+def test_validation_metrics_drop_catastrophic_fits_from_rms():
+    cv = _load_chimera_validation()
+
+    # Ten fits 0.1 dex off, one 0.8 dex outlier, and one broken fit.
     residuals = [0.1] * 10 + [0.8, -17.5]
     results = [
-        {"luminosity_bin_index": 2, "log_sfr_fit": 1.0 + r, "log_sfr_truth": 1.0, "log_stellar_mass_truth": 10.0}
+        {"luminosity_bin_index": 2, "log_stellar_mass_fit": 10.0 + r, "log_stellar_mass_truth": 10.0}
         for r in residuals
     ]
-    m = cv.compute_metrics(results, "log_sfr")[2]
+    m = cv.compute_metrics(results, "log_stellar_mass")[2]
 
     assert m["n"] == 12 and m["n_failed"] == 1
     np.testing.assert_allclose(m["rms"], np.sqrt((10 * 0.1**2 + 0.8**2) / 11))
     # The broken fit still counts as an outlier.
     np.testing.assert_allclose(m["outlier_fraction"], 2 / 12)
+
+
+def test_validation_metrics_floor_the_fitted_sfr():
+    cv = _load_chimera_validation()
+
+    # Two quenched fits that differ only in how far the SFR fell get the same residual,
+    # an SFR above the floor is left alone, and a fit without a finite SFR still fails.
+    results = [
+        {"luminosity_bin_index": 1, "log_sfr_fit": sfr, "log_sfr_truth": -0.5,
+         "log_stellar_mass_fit": 10.0, "log_stellar_mass_truth": 10.0}
+        for sfr in (-3.0, -16.0, -1.5, np.nan)
+    ]
+    m = cv.compute_metrics(results, "log_sfr")[1]
+
+    assert m["n"] == 4 and m["n_failed"] == 1
+    np.testing.assert_allclose(m["rms"], np.sqrt((1.5**2 + 1.5**2 + 1.0**2) / 3))
+    np.testing.assert_allclose(m["outlier_fraction"], 1.0)
