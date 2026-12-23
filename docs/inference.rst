@@ -113,8 +113,8 @@ The lowest certified loss wins. Each start records the initial potential,
 iteration count, gradient, curvature and estimated remaining improvement.
 The fit fails if no start passes the gradient, decrement and curvature checks.
 The selected Hessian is reused for uncertainty propagation. Refinement can
-require several Hessian evaluations per start. Batched fits do not run this
-single-object refinement.
+require several Hessian evaluations per start. Batched fits keep the best of
+four Adam solutions but do not run this single-object refinement.
 
 The approximation is accurate when the posterior is close to Gaussian around
 its peak, which is typical for well-measured quantities such as the stellar mass of

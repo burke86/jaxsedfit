@@ -19,6 +19,9 @@ run
     Fit the sample and write ``results.json``, ``metrics.json`` and the residual
     plots. With ``--spectra``, fit photometry and spectra jointly instead, for the
     objects that have a Chimera spectrum in ``data/chimera_validation_spectra.fits``.
+    ``--shard K/N`` fits only the K-th of N parts of the sample.
+merge
+    Combine the output directories of all shards into one, as if from a single run.
 report
     Write one compact Markdown report (``output``) for the photometry-only and,
     optionally, the joint run, with the change from main's metrics when given, and
@@ -76,10 +79,13 @@ QUANTITIES = {
         site="log_sfr_fit", truth="log_sfr_truth", offset=0.0, title="Star formation rate",
         label=r"\log_{10}({\rm SFR}/M_\odot\,{\rm yr}^{-1})", delta=r"$\Delta\log {\rm SFR}$ [dex]",
         plot="chimera_dsfr_vs_sfr.png", unscored_label="quiescent host (not scored)",
-        note="Scored on star-forming hosts (true log sSFR > −11); quiescent hosts are plotted as open circles.",
+        note="Scored on star-forming hosts (true log sSFR > −11); quiescent hosts are plotted as open circles. Fitted log sSFR is floored at −12.",
     ),
 }
 SFR_MIN_LOG_SSFR = -11.0
+# Below this fitted sSFR the young stars add almost no light, so the data do not
+# constrain how far down log SFR goes. Residuals use the fitted SFR floored here.
+SFR_FLOOR_LOG_SSFR = -12.0
 COMMENT_MARKER = "jaxsedfit Chimera validation"
 RUN_TITLES = {"photometry": "Photometry only", "joint": "Photometry + spectra"}
 SHORT_TITLES = {"log_stellar_mass": "M★", "log_lbol_agn": "L<sub>bol</sub> dered.",
@@ -247,7 +253,8 @@ def fit_sample(rows, *, dsps_ssp_fn, chunk, steps, learning_rate, spectra=None):
                 f"{name}_p84": float(p84),
                 f"{name}_p97725": float(p97),
             })
-        result.update({"map_loss": diag["loss"], "hessian_min_eig": diag["hessian_min_eigenvalue"]})
+        result.update({"map_loss": diag["loss"], "hessian_min_eig": diag["hessian_min_eigenvalue"],
+                       "start_losses": [float(v) for v in diag["start_losses"]]})
         results.append(result)
     return results, time.time() - t0
 
@@ -263,10 +270,17 @@ def _in_metrics(result, name) -> bool:
     return True
 
 
+def _residual(result, name) -> float:
+    fit = result[f"{name}_fit"]
+    if name == "log_sfr":
+        fit = np.maximum(fit, result["log_stellar_mass_fit"] + SFR_FLOOR_LOG_SSFR)
+    return fit - result[f"{name}_truth"]
+
+
 def compute_metrics(results, name) -> list[dict]:
     metrics = []
     for b, (lo, hi) in enumerate(zip(LUMINOSITY_BIN_EDGES[:-1], LUMINOSITY_BIN_EDGES[1:])):
-        res = np.array([r[f"{name}_fit"] - r[f"{name}_truth"]
+        res = np.array([_residual(r, name)
                         for r in results if r["luminosity_bin_index"] == b and _in_metrics(r, name)])
         # Non-finite and catastrophic residuals are failed fits.
         cut = QUANTITIES[name].get("catastrophic_dex", CATASTROPHIC_DEX)
@@ -476,25 +490,57 @@ def run(args) -> int:
     if args.spectra:
         spectra = load_spectra(args.spectra)
         rows = [r for r in rows if r["id"] in spectra]
+    if args.shard:
+        # Contiguous in redshift, so each part compiles few spectroscopic line tables.
+        k, n = (int(v) for v in args.shard.split("/"))
+        if not 1 <= k <= n:
+            raise SystemExit("--shard must be K/N with 1 <= K <= N.")
+        rows = [rows[i] for i in np.array_split(np.argsort([r["redshift"] for r in rows], kind="stable"), n)[k - 1]]
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     print(f"[chimera] fitting {len(rows)} objects" + (" with spectra" if spectra else ""), flush=True)
 
     fit_kwargs = dict(dsps_ssp_fn=args.dsps_ssp_fn, chunk=args.chunk, steps=args.steps, learning_rate=args.learning_rate)
     results, elapsed = fit_sample(rows, spectra=spectra, **fit_kwargs)
-    metrics = {name: compute_metrics(results, name) for name in QUANTITIES}
-    comparison = None
+    phot_results = None
     if spectra and args.compare_photometry:
         print(f"[chimera] fitting the same {len(rows)} objects with photometry only", flush=True)
         phot_results, _ = fit_sample(rows, **fit_kwargs)
+    if args.shard:  # metrics and plots need every shard, see merge
+        (out / "shard.json").write_text(json.dumps({"results": results, "photometry_only": phot_results,
+                                                    "elapsed_s": elapsed, "sha": args.sha, "shard": args.shard}))
+        return 0
+    _write_run(out, results, phot_results, elapsed, args.sha)
+    return 0
+
+
+def merge(args) -> int:
+    shards = [json.loads((Path(d) / "shard.json").read_text()) for d in args.shards]
+    n = len(shards)
+    if sorted(s["shard"] for s in shards) != sorted(f"{k}/{n}" for k in range(1, n + 1)):
+        raise SystemExit(f"Incomplete or mixed shards: {[s['shard'] for s in shards]}")
+    if len({s["sha"] for s in shards}) != 1:
+        raise SystemExit("The shards come from different commits.")
+    results = [r for s in shards for r in s["results"]]
+    phot_results = [r for s in shards for r in s["photometry_only"] or []]
+    out = Path(args.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    _write_run(out, results, phot_results, max(s["elapsed_s"] for s in shards), shards[0]["sha"])
+    return 0
+
+
+def _write_run(out, results, phot_results, elapsed, sha) -> None:
+    """Write the per-object results, the per-bin metrics and the residual plots of one run."""
+    metrics = {name: compute_metrics(results, name) for name in QUANTITIES}
+    comparison = None
+    if phot_results:
         (out / "results_photometry_only.json").write_text(json.dumps(phot_results, indent=1))
         comparison = {name: compute_metrics(phot_results, name) for name in QUANTITIES}
     (out / "results.json").write_text(json.dumps(results, indent=1))
-    (out / "metrics.json").write_text(json.dumps({**metrics, "elapsed_s": elapsed, "sha": args.sha,
+    (out / "metrics.json").write_text(json.dumps({**metrics, "elapsed_s": elapsed, "sha": sha,
                                                   **({"photometry_only": comparison} if comparison else {})}, indent=2))
     for name, q in QUANTITIES.items():
         plot_results(results, metrics[name], name, out / q["plot"])
-    return 0
 
 
 def report(args) -> int:
@@ -549,7 +595,14 @@ def main(argv=None) -> int:
                         f"(default when given without a path: {DEFAULT_SPECTRA.name}).")
     p.add_argument("--compare-photometry", action="store_true",
                    help="With --spectra, also fit the same objects with photometry only and compare.")
+    p.add_argument("--shard", default=None, metavar="K/N",
+                   help="Fit only the K-th of N redshift-ordered parts; combine the parts with merge.")
     p.set_defaults(func=run)
+
+    p = sub.add_parser("merge", help="Combine the output directories of all shards of a run.")
+    p.add_argument("shards", nargs="+", help="Output directory of every shard.")
+    p.add_argument("--output-dir", required=True)
+    p.set_defaults(func=merge)
 
     p = sub.add_parser("report", help="Write the PR report and exit non-zero if a threshold fails.")
     p.add_argument("--photometry", help="Output directory of the photometry-only run.")

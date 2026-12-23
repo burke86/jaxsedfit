@@ -55,3 +55,46 @@ def test_perf_report_fails_only_slowdowns_beyond_the_noise():
     assert failures == []
     _, failures = bench.render_report(base, records([1.0, 1.0, 1.0, 1.0, 1.0], compile_s=3.0))
     assert any("compile" in f for f in failures)
+
+
+def test_chimera_shards_merge_into_one_run(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    import pytest
+
+    cv = _load("chimera_validation")
+    fitted = []
+
+    def fake_fit(rows, *, spectra=None, **kwargs):
+        fitted.append([r["id"] for r in rows])
+        results = []
+        for r in rows:
+            result = {"id": r["id"], "luminosity_bin_index": r["luminosity_bin_index"], "redshift": r["redshift"],
+                      "chimera_QSO_weight": r["chimera_QSO_weight"]}
+            for name, q in cv.QUANTITIES.items():
+                result.update({f"{name}_truth": r[q["truth"]], f"{name}_fit": r[q["truth"]] + r["redshift"]})
+            results.append(result)
+        return results, 1.0
+
+    monkeypatch.setattr(cv, "fit_sample", fake_fit)
+    monkeypatch.setattr(cv, "plot_results", lambda *args: None)
+
+    def run(name, shard):
+        args = SimpleNamespace(sample=cv.DEFAULT_SAMPLE, per_bin=10, spectra=None, shard=shard, dsps_ssp_fn="",
+                               output_dir=tmp_path / name, chunk=8, steps=1, learning_rate=1.0,
+                               compare_photometry=False, sha="abc")
+        assert cv.run(args) == 0
+
+    run("full", None)
+    for k in (1, 2, 3):
+        run(f"part{k}", f"{k}/3")
+    assert sorted(sum(fitted[1:], [])) == sorted(fitted[0])  # every object is in exactly one shard
+    parts = [tmp_path / f"part{k}" for k in (1, 2, 3)]
+    assert cv.merge(SimpleNamespace(shards=parts, output_dir=tmp_path / "merged")) == 0
+    full, merged = (json.loads((tmp_path / d / "metrics.json").read_text()) for d in ("full", "merged"))
+    for name in cv.QUANTITIES:
+        for a, b in zip(full[name], merged[name]):
+            assert a == pytest.approx(b)
+    with pytest.raises(SystemExit, match="Incomplete"):
+        cv.merge(SimpleNamespace(shards=parts[:2], output_dir=tmp_path / "bad"))

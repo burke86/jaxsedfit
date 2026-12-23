@@ -274,3 +274,42 @@ def test_qso_model_pixel_mask_ignores_padding():
     padded = float(log_density(lambda: model(wave_p, flux_p, err_p, np.arange(wave_p.size) < wave.size), (), {}, params)[0])
     assert np.isfinite(expected)
     assert abs(padded - expected) < 1e-10 * max(1.0, abs(expected))
+
+
+def test_fit_batch_keeps_the_best_of_four_map_starts(tmp_path, monkeypatch):
+    from jaxsedfit.fitting import batched
+
+    configs = _chimera_configs(tmp_path, monkeypatch, n=2)
+    four = fit_batch(configs, method="map", chunk_size=2, progress_bar=False)
+    monkeypatch.setattr(batched, "NUM_MAP_STARTS", 1)
+    one = fit_batch(configs, method="map", chunk_size=2, progress_bar=False)
+    for i, (d4, d1) in enumerate(zip(four.diagnostics, one.diagnostics)):
+        losses = d4["start_losses"]
+        assert losses.shape == (4,) and np.unique(losses).size == 4
+        np.testing.assert_allclose(losses[0], d1["loss"], rtol=1e-9)  # the first start is the single-start fit
+        assert d4["best_start"] == np.argmin(losses)
+        assert d4["loss"] == losses.min()
+        # The returned values are those of the selected start.
+        ctx = build_model_context(configs[i])
+        lp = log_density(lambda: grahsp_photometric_model(ctx, include_components=False), (), {}, four.map_values[i])[0]
+        np.testing.assert_allclose(-float(lp), d4["loss"], rtol=1e-8)
+
+
+def test_non_finite_map_start_is_never_selected():
+    import jax.numpy as jnp
+    import numpyro
+    from types import SimpleNamespace
+
+    from jaxsedfit.fitting.batched import make_batched_fitter
+
+    def model(arrays, redshift):
+        x = numpyro.sample("x", dist.Normal(0.0, 1.0))
+        # The density is undefined on part of the prior, so some starts are not finite.
+        numpyro.factor("bad", jnp.where(x > 0.0, jnp.nan, -0.5 * (x - arrays[0]) ** 2))
+
+    fit = make_batched_fitter(SimpleNamespace(model=lambda **kwargs: model), steps=1, staged=False, num_starts=8)
+    keys = jax.random.split(jax.random.PRNGKey(1), 4)
+    out = fit([np.full(4, -1.0)], np.zeros(4), keys)
+    assert np.isinf(out["start_losses"]).any()
+    assert np.isfinite(out["loss"]).all()
+    np.testing.assert_array_equal(out["best_start"], np.argmin(out["start_losses"], axis=1))

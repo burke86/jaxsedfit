@@ -4,6 +4,8 @@ name: Chimera validation
 # luminosity-stratified Chimera sample with batched MAP + Laplace fits
 # (benchmarks/chimera_validation.py), in two runs: photometry only (1,600
 # objects), and photometry + spectrum for the objects with a Chimera spectrum.
+# With four MAP starts per object the second run would exceed GitHub's 6-hour job
+# limit, so four jobs fit a quarter of its objects each and merge-joint combines them.
 #
 # The report job turns both runs into one PR comment: a compact table per run,
 # with the change from main's last run, and the plots behind a fold. It fails if
@@ -51,8 +53,17 @@ jobs:
           - run: photometry
             args: --chunk 16
             timeout: 180
-          - run: joint
-            args: --spectra --compare-photometry --chunk 8
+          - run: joint-1
+            args: --spectra --compare-photometry --chunk 8 --shard 1/4
+            timeout: 300
+          - run: joint-2
+            args: --spectra --compare-photometry --chunk 8 --shard 2/4
+            timeout: 300
+          - run: joint-3
+            args: --spectra --compare-photometry --chunk 8 --shard 3/4
+            timeout: 300
+          - run: joint-4
+            args: --spectra --compare-photometry --chunk 8 --shard 4/4
             timeout: 300
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
@@ -109,12 +120,54 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chimera-${{ matrix.run }}
+          name: ${{ matrix.run == 'photometry' && 'chimera' || 'shard' }}-${{ matrix.run }}
           path: ${{ matrix.run }}/
           if-no-files-found: ignore
 
-  report:
+  merge-joint:
     needs: fit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download the shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shard-joint-*
+          path: shards
+
+      - name: Combine the shards
+        run: |
+          python benchmarks/chimera_validation.py merge \
+            shards/shard-joint-1 shards/shard-joint-2 shards/shard-joint-3 shards/shard-joint-4 \
+            --output-dir joint
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: chimera-joint
+          path: joint/
+
+  report:
+    needs: [fit, merge-joint]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
@@ -206,6 +259,10 @@ jobs:
         run: |
           if [ "${{ needs.fit.result }}" != "success" ]; then
             echo "A fitting job did not succeed (${{ needs.fit.result }})."
+            exit 1
+          fi
+          if [ "${{ needs.merge-joint.result }}" != "success" ]; then
+            echo "Combining the joint shards did not succeed (${{ needs.merge-joint.result }})."
             exit 1
           fi
           exit "${{ steps.report.outputs.status }}"
