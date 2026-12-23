@@ -688,6 +688,9 @@ def evaluate_photometric_state(
         balmer_rest = jnp.zeros_like(rest_wave)
 
     # Dust: host and nuclear attenuation screens, and host dust emission.
+    from .dustlaw import ExtendedLogEBV
+
+    dust_prior = ExtendedLogEBV()
     ebv_gal = (
         _sample_positive_distribution(
             prior_config,
@@ -697,7 +700,7 @@ def evaluate_photometric_state(
                 dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
                 dist.transforms.ExpTransform(),
             ),
-            default_log_distribution=dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
+            default_log_distribution=dust_prior,
             default_to_log=True,
         )
         if fit_host
@@ -712,7 +715,7 @@ def evaluate_photometric_state(
                 dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
                 dist.transforms.ExpTransform(),
             ),
-            default_log_distribution=dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
+            default_log_distribution=dust_prior,
             default_to_log=True,
         )
         if fit_agn

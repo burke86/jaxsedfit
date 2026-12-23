@@ -266,7 +266,7 @@ marked "fixed" is not fitted unless you give it a prior.
      - Fixed at ``galaxy.stellar_metallicity`` (0.019) and
        ``galaxy.stellar_metallicity_scatter`` (0)
    * - ``ebv_gal``
-     - Log-uniform from 0.01 to 10 mag
+     - Constant density in E(B−V) below 0.01 mag, then proportional to 1/E up to 10 mag
    * - ``dust_delta`` (``attenuation_curve="noll2009"``)
      - Normal(−0.2, 0.3) truncated to [−0.8, 0.4]
    * - ``dust_alpha`` (Dale et al. 2014 dust)
@@ -298,7 +298,7 @@ marked "fixed" is not fitted unless you give it a prior.
    * - ``pl_cutoff``
      - Fixed at 10\ :sup:`5` Å
    * - ``ebv_agn``
-     - Log-uniform from 0.01 to 10 mag (in addition to ``ebv_gal``; see
+     - Constant density in E(B−V) below 0.01 mag, then proportional to 1/E up to 10 mag (in addition to ``ebv_gal``; see
        :doc:`agn`)
    * - ``fcov``
      - Uniform from 0.05 to 0.95
