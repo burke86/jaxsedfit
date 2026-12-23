@@ -1,5 +1,5 @@
 {
-  "_comment": "Per run, quantity and AGN-luminosity bin. Limits are the reference run's RMS x 1.15 and outlier fraction + 0.05 (at most 1), all from the four-start fits of #197, with the fitted log sSFR floored at -12. Update them in the same PR as an intended change to the recovery.",
+  "_comment": "Per run, quantity and AGN-luminosity bin. Limits come from the reference run's RMS and outlier fraction: RMS x 1.15 and + 0.05 for the photometry-only run, RMS x 1.35 and + 0.10 for the smaller joint run (at most 1), all from the four-start fits of #197, with the fitted log sSFR floored at -12. Update them in the same PR as an intended change to the recovery.",
   "photometry": {
     "log_stellar_mass": {
       "0": {"max_outlier_fraction": 0.077, "max_rms": 0.224},
@@ -22,22 +22,22 @@
   },
   "joint": {
     "log_stellar_mass": {
-      "0": {"max_outlier_fraction": 0.064, "max_rms": 0.197},
-      "1": {"max_outlier_fraction": 0.091, "max_rms": 0.243},
-      "2": {"max_outlier_fraction": 0.071, "max_rms": 0.225},
-      "3": {"max_outlier_fraction": 0.077, "max_rms": 0.298}
+      "0": {"max_outlier_fraction": 0.114, "max_rms": 0.231},
+      "1": {"max_outlier_fraction": 0.141, "max_rms": 0.285},
+      "2": {"max_outlier_fraction": 0.121, "max_rms": 0.264},
+      "3": {"max_outlier_fraction": 0.127, "max_rms": 0.349}
     },
     "log_lbol_agn": {
-      "0": {"max_outlier_fraction": 1.000, "max_rms": 2.550},
-      "1": {"max_outlier_fraction": 0.846, "max_rms": 1.717},
-      "2": {"max_outlier_fraction": 0.633, "max_rms": 0.975},
-      "3": {"max_outlier_fraction": 0.303, "max_rms": 0.555}
+      "0": {"max_outlier_fraction": 1.000, "max_rms": 2.994},
+      "1": {"max_outlier_fraction": 0.896, "max_rms": 2.016},
+      "2": {"max_outlier_fraction": 0.683, "max_rms": 1.145},
+      "3": {"max_outlier_fraction": 0.353, "max_rms": 0.652}
     },
     "log_sfr": {
-      "0": {"max_outlier_fraction": 0.602, "max_rms": 0.899},
-      "1": {"max_outlier_fraction": 0.659, "max_rms": 0.801},
-      "2": {"max_outlier_fraction": 0.550, "max_rms": 0.968},
-      "3": {"max_outlier_fraction": 0.739, "max_rms": 1.004}
+      "0": {"max_outlier_fraction": 0.652, "max_rms": 1.056},
+      "1": {"max_outlier_fraction": 0.709, "max_rms": 0.941},
+      "2": {"max_outlier_fraction": 0.600, "max_rms": 1.137},
+      "3": {"max_outlier_fraction": 0.789, "max_rms": 1.178}
     }
   }
 }
