@@ -111,7 +111,18 @@ the Laplace density, including the log Jacobian. This changes the objective
 from the Adam initialization. Compare final losses only with each other.
 The lowest certified loss wins. Each start records the initial potential,
 iteration count, gradient, curvature and estimated remaining improvement.
-The fit fails if no start passes the gradient, decrement and curvature checks.
+Where L-BFGS-B stalls, trust-region Newton steps finish the refinement.
+A start is certified when the Hessian has no negative eigenvalue and the
+remaining offset is small in units of the posterior widths
+(``scaled_gradient`` and ``decrement``). Widths above 2 in unconstrained
+coordinates count as 2. If a check fails or any raw gradient exceeds 1, the
+point is first moved toward the valley floor, and the checks must pass there
+and again after a Newton step with a new gradient and Hessian. This rejects
+most points on the wall of a narrow curved valley, but it is a local test and
+cannot exclude all of them. The raw
+``max_gradient`` alone does not reject a start, since it depends on the scale of
+each parameter. If none of the four starts is certified, up to four more are
+tried, one at a time, until one is. The fit fails if all eight fail.
 The selected Hessian is reused for uncertainty propagation. Refinement can
 require several Hessian evaluations per start. Batched fits keep the best of
 four Adam solutions but do not run this single-object refinement.
