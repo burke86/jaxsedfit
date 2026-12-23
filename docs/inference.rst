@@ -61,10 +61,16 @@ MAP (``"map"``)
 ---------------
 
 The maximum a posteriori point: the most probable parameters given the data and the
-priors. It is found with Adam (``map_steps``, ``learning_rate``). When
-``staged_map=True`` (the default), a first stage fits the smooth continuum without
-emission lines (``staged_steps``, default ``map_steps // 3``) and the second stage
-fits the full model from there.
+priors. The single-object fitter runs four complete Adam optimizations
+with seeds spaced by ten, starting at the configured seed. Each start
+uses the full ``map_steps`` budget. With ``staged_map=True``, each start
+first fits the continuum for ``staged_steps`` (default ``map_steps // 3``).
+The lowest finite negative log posterior after the last full-model update
+wins. The fitter records the scores, seeds and loss changes in
+``map_result["starts"]`` and the selected index in ``map_result["best_start"]``.
+The saved HDF5 bundle includes these diagnostics under ``map_starts``.
+Call ``fit_map`` once per object. An outer restart loop would multiply the
+number of optimizations.
 
 .. code-block:: python
 
@@ -79,10 +85,17 @@ differ from the posterior median by a few tenths of a dex.
 Laplace approximation (``"laplace"``)
 -------------------------------------
 
-The MAP, followed by a Gaussian centred on it whose covariance is the inverse
-Hessian (the curvature) of the negative log posterior. The Gaussian lives in
-NumPyro's unconstrained parameter space, so draws of bounded parameters stay inside
-their priors. ``num_samples`` sets the number of draws.
+Laplace uses first-order propagation around MAP for both parameters and
+model predictions. It computes the Hessian in unconstrained coordinates
+and floors its eigenvalues at one before inversion. For a derived quantity
+with Jacobian J, the resulting covariance is J H⁻¹ Jᵀ. Opposite perturbations
+keep marginal medians at MAP. An odd draw count includes the central point.
+These draws are paired, and Gaussian tails can cross physical bounds.
+
+Use ``predict()`` for model outputs. For a custom JAX function of the sites,
+use ``jaxsedfit.fitting.approximate.linearized_values(fn, center, samples)``
+with the median of each sample array as its center. Applying a nonlinear
+function directly to each draw reintroduces higher-order terms.
 
 .. code-block:: python
 
@@ -92,8 +105,18 @@ their priors. ``num_samples`` sets the number of draws.
    result = fitter.fit()
    fitter.approx_result["hessian_min_eigenvalue"]
 
-The Laplace approximation costs one Hessian after the MAP, which is negligible next
-to the optimization. It is accurate when the posterior is close to Gaussian around
+For single-object Laplace fits, each of the four full Adam solutions is
+refined by curvature-scaled L-BFGS-B in the unconstrained coordinates of
+the Laplace density, including the log Jacobian. This changes the objective
+from the Adam initialization. Compare final losses only with each other.
+The lowest certified loss wins. Each start records the initial potential,
+iteration count, gradient, curvature and estimated remaining improvement.
+The fit fails if no start passes the gradient, decrement and curvature checks.
+The selected Hessian is reused for uncertainty propagation. Refinement can
+require several Hessian evaluations per start. Batched fits do not run this
+single-object refinement.
+
+The approximation is accurate when the posterior is close to Gaussian around
 its peak, which is typical for well-measured quantities such as the stellar mass of
 a galaxy with good photometry. It is unreliable when:
 
@@ -102,8 +125,7 @@ a galaxy with good photometry. It is unreliable when:
 * parameters are tied together by a strongly curved degeneracy.
 
 If ``approx_result["hessian_min_eigenvalue"]`` is zero or negative, the Hessian was
-not positive definite. The flat or non-convex directions were then given a very
-wide Gaussian, so treat that object's uncertainties as unreliable.
+not positive definite. Treat that object's uncertainties as unreliable.
 
 Variational inference (``"svi"``)
 ---------------------------------

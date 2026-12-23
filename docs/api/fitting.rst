@@ -37,4 +37,4 @@ The functions behind ``"laplace"`` and ``"svi"``, shared by single-object and
 batched fits.
 
 .. automodule:: jaxsedfit.fitting.approximate
-   :members: laplace_draws, gaussian_vi, latent_sites, site_transforms
+   :members: laplace_draws, linearized_values, gaussian_vi, latent_sites, site_transforms

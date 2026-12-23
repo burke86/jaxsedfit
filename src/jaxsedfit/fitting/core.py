@@ -39,7 +39,7 @@ from numpyro.infer.util import initialize_model
 from numpyro.infer.reparam import Reparam
 from numpyro.diagnostics import print_summary as print_diagnostics_summary
 
-from .approximate import gaussian_vi, laplace_draws, latent_sites, site_transforms
+from .approximate import _draw_from_hessian, gaussian_vi, latent_sites, linearized_values, site_transforms
 from ..config import FitConfig, fit_config_from_mapping, serialize_config
 from .inference import nuts_metric_diagnostics, nuts_transition_diagnostics
 from ..model.sed import grahsp_photometric_model
@@ -243,7 +243,7 @@ def _print_physical_nuts_summary(mcmc, replacements):
         )
 
 
-def _run_svi_steps(svi, rng_key, num_steps, *, progress_bar=False):
+def _run_svi_steps(svi, rng_key, num_steps, *, progress_bar=False, updates):
     """Run ``num_steps`` SVI updates from a Python loop over one jit-compiled step.
 
     ``SVI.run(progress_bar=False)`` puts all the steps inside one ``lax.scan``. XLA then
@@ -254,7 +254,11 @@ def _run_svi_steps(svi, rng_key, num_steps, *, progress_bar=False):
     from numpyro.infer.svi import SVIRunResult
 
     svi_state = svi.init(rng_key)
-    update = jax.jit(svi.update)
+    # AutoDelta initialization changes the initial state, not the update.
+    # Reuse the compiled update only within this fit and this model stage.
+    if svi.model not in updates:
+        updates[svi.model] = jax.jit(svi.update)
+    update = updates[svi.model]
     losses = []
     steps = range(int(num_steps))
     if progress_bar:
@@ -862,6 +866,7 @@ class JAXSEDFit:
         kind: str,
         rng_key: Any,
         return_sites: Iterable[str] | None = None,
+        center: Mapping[str, Any] | None = None,
     ) -> dict[str, np.ndarray]:
         """Evaluate posterior predictions one draw at a time.
 
@@ -889,6 +894,18 @@ class JAXSEDFit:
         return_sites = tuple(return_sites)
         streamed: dict[str, np.ndarray] | None = None
 
+        if center is not None:
+            # Trace the first-order predictive model only once, keeping the
+            # memory bound of the one-draw stream for long spectra.
+            @jax.jit
+            def predict_linear(key, center_point, draw):
+                def evaluate(params):
+                    batch = {k: v[None, ...] for k, v in params.items()}
+                    values = Predictive(model, posterior_samples=batch, return_sites=return_sites)(key)
+                    return {k: v[0] for k, v in values.items()}
+
+                return linearized_values(evaluate, center_point, draw)
+
         for draw_index, draw_rng_key in enumerate(rng_keys):
             one_draw = {
                 key: (
@@ -898,11 +915,14 @@ class JAXSEDFit:
                 )
                 for key, value in samples.items()
             }
-            prediction = Predictive(
-                model,
-                posterior_samples=one_draw,
-                return_sites=return_sites,
-            )(draw_rng_key)
+            if center is None:
+                prediction = Predictive(
+                    model,
+                    posterior_samples=one_draw,
+                    return_sites=return_sites,
+                )(draw_rng_key)
+            else:
+                prediction = predict_linear(draw_rng_key, center, one_draw)
             host_prediction = {key: np.asarray(value) for key, value in prediction.items()}
 
             if streamed is None:
@@ -1220,8 +1240,13 @@ class JAXSEDFit:
         else:
             draw_samples = self._subset_prediction_samples(samples, max_draws)
             rng_key = jax.random.PRNGKey(self.config.inference.seed + 17)
+            kwargs = {}
+            if (state.approx_result or {}).get("method") == "laplace":
+                # Use the complete paired sample, even for a subset of predictions.
+                kwargs["center"] = {k: jnp.asarray(np.median(v, axis=0)) for k, v in state.samples.items()}
             predictive = self._stream_predictive_draws(
                 draw_samples,
+                **kwargs,
                 kind=kind,
                 rng_key=rng_key,
                 return_sites=return_sites,
@@ -1398,6 +1423,8 @@ class JAXSEDFit:
             "losses": np.asarray(map_result.get("losses", [])),
             "staged": bool(map_result.get("staged", False)),
         }
+        if "starts" in map_result:
+            compact_result.update(starts=map_result["starts"], best_start=map_result["best_start"])
         self.map_result = compact_result
         self.samples = {
             key: value[None, ...]
@@ -1415,8 +1442,9 @@ class JAXSEDFit:
         learning_rate: float,
         progress_bar: bool,
         rng_seed: int,
+        updates: dict,
         init_values: dict[str, Any] | None = None,
-    ) -> tuple[Any, dict[str, Any]]:
+    ) -> tuple[Any, dict[str, Any], float]:
         """Run one Optax/NumPyro AutoDelta MAP stage.
 
         Parameters
@@ -1431,6 +1459,8 @@ class JAXSEDFit:
             If True, show the SVI progress bar.
         rng_seed : int
             Seed for the SVI PRNG key.
+        updates : dict
+            Compiled steps shared by the four starts of this fit.
         init_values : dict[str, Any], optional
             Initial site values for the AutoDelta guide; None uses defaults.
         """
@@ -1444,9 +1474,11 @@ class JAXSEDFit:
         optimizer = optax_to_numpyro(optax.adam(learning_rate))
         svi = SVI(model_fn, guide, optimizer, loss=Trace_ELBO())
         rng_key = jax.random.PRNGKey(rng_seed)
-        svi_result = _run_svi_steps(svi, rng_key, steps, progress_bar=progress_bar)
+        svi_result = _run_svi_steps(svi, rng_key, steps, progress_bar=progress_bar, updates=updates)
         median = guide.median(svi_result.params)
-        return svi_result, median
+        # SVI.update returns the loss *before* its parameter update. Score
+        # the actual final point under the full model for selection.
+        return svi_result, median, float(svi.evaluate(svi_result.state))
 
     def fit_map(
         self,
@@ -1457,7 +1489,7 @@ class JAXSEDFit:
         staged_steps: int | None = None,
         plot_init: bool | None = None,
     ):
-        """Run the Optax/NumPyro MAP optimization path.
+        """Run four independent MAP optimizations and retain the lowest finite final loss.
 
         Parameters
         ----------
@@ -1480,6 +1512,9 @@ class JAXSEDFit:
             optimization is enabled and the final full MAP solution. The same
             SED plotting style used for posterior results is used here.
         """
+        return self._fit_map(steps, learning_rate, progress_bar, staged, staged_steps, plot_init)
+
+    def _fit_map(self, steps, learning_rate, progress_bar, staged, staged_steps, plot_init, refiner=None):
         self._reset_fit_state()
         steps = int(self.config.inference.map_steps if steps is None else steps)
         learning_rate = float(self.config.inference.learning_rate if learning_rate is None else learning_rate)
@@ -1491,44 +1526,92 @@ class JAXSEDFit:
         )
         if staged_steps is None:
             staged_steps = self.config.inference.staged_steps
-        stage1_result = None
-        stage1_median = None
-        init_values = None
-        if staged:
-            continuum_steps = int(max(1, steps // 3) if staged_steps is None else staged_steps)
-            stage1_result, stage1_median = self._run_map_svi(
-                self._continuum_init_model,
-                steps=continuum_steps,
+        if steps < 1:
+            raise ValueError("MAP requires at least one full-model step")
+        continuum_steps = int(max(1, steps // 3) if staged_steps is None else staged_steps)
+        updates = {}
+        starts = []
+        winner = None
+        best_loss = np.inf
+        for index in range(4):
+            seed = int(self.config.inference.seed) + 10 * index
+            warmup = None
+            initial = None
+            if staged:
+                warmup, initial, _ = self._run_map_svi(
+                    self._continuum_init_model,
+                    steps=continuum_steps,
+                    learning_rate=learning_rate,
+                    progress_bar=progress_bar,
+                    rng_seed=seed,
+                    updates=updates,
+                )
+            full_seed = seed + int(staged)
+            result, point, score = self._run_map_svi(
+                self._model,
+                steps=steps,
                 learning_rate=learning_rate,
                 progress_bar=progress_bar,
-                rng_seed=self.config.inference.seed,
+                rng_seed=full_seed,
+                init_values=initial,
+                updates=updates,
             )
-            init_values = {k: np.asarray(v) for k, v in stage1_median.items()}
-            if plot_init:
-                self._plot_map_initialization(
-                    stage1_median,
-                    stage_name="Stage 1 continuum/host MAP initialization",
-                    attr_prefix="init_stage1",
-                    include_sed_agn_features=True,
-                    include_spectral_features=True,
-                    include_spectral_lines=False,
-                    include_spectral_bal=False,
-                )
-
-        svi_result, median = self._run_map_svi(
-            self._model,
-            steps=steps,
-            learning_rate=learning_rate,
-            progress_bar=progress_bar,
-            rng_seed=self.config.inference.seed + (1 if staged else 0),
-            init_values=init_values,
-        )
+            losses = np.asarray(result.losses)
+            finite = bool(np.isfinite(score) and all(np.isfinite(v).all() for v in point.values()))
+            tail = losses[-100:]
+            starts.append({
+                "seed": seed,
+                "full_seed": full_seed,
+                "loss": score,
+                "finite": finite,
+                "steps": len(losses),
+                "tail_finite": bool(np.isfinite(tail).all()),
+                "tail_loss_change": float(score - tail[0]),
+            })
+            curvature = None
+            if refiner is not None:
+                record = starts[-1]
+                record.update(adam_loss=score, certified=False, loss=float("inf"))
+                if not finite:
+                    continue
+                try:
+                    point, score, checks, curvature = refiner.refine(point)
+                except (FloatingPointError, np.linalg.LinAlgError) as exc:
+                    record.update(finite=False, error=str(exc))
+                    continue
+                record.update(checks, loss=score, finite=bool(np.isfinite(score)))
+                if not checks["certified"]:
+                    continue
+            if finite and score < best_loss:
+                best_loss = score
+                winner = index, result, point, warmup, initial, curvature
+        if winner is None:
+            if refiner is not None:
+                raise RuntimeError(f"No certified Laplace mode in four starts: {starts}")
+            raise RuntimeError("No finite MAP solution in four starts")
+        best_start, svi_result, median, stage1_result, stage1_median, curvature = winner
+        if refiner is not None:
+            refiner.winning_curvature = curvature
+        if plot_init and staged:
+            self._plot_map_initialization(
+                stage1_median,
+                stage_name="Stage 1 continuum/host MAP initialization",
+                attr_prefix="init_stage1",
+                include_sed_agn_features=True,
+                include_spectral_features=True,
+                include_spectral_lines=False,
+                include_spectral_bal=False,
+            )
         self.map_result = {
+            "starts": starts,
+            "best_start": best_start,
             "params": svi_result.params,
             "median": median,
             "losses": np.asarray(getattr(svi_result, "losses", [])),
             "staged": bool(staged),
         }
+        if refiner is not None:
+            self.map_result["adam_params"] = self.map_result.pop("params")
         if stage1_result is not None and stage1_median is not None:
             self.map_result["stage1"] = {
                 "params": stage1_result.params,
@@ -1623,11 +1706,17 @@ class JAXSEDFit:
         staged_steps: int | None = None,
         progress_bar: bool = True,
     ):
-        """Run the MAP, then draw from the Laplace approximation at the MAP.
+        """Run MAP and propagate linearized Laplace uncertainty to physical outputs.
+
+        Parameter draws occur in opposite pairs. Their marginal medians equal
+        the optimized values. Gaussian tails may leave the physical support.
+        Use predict() for model outputs and linearized_values for custom
+        functions of the parameters. Do not use these draws as NUTS starts.
 
         The posterior is approximated by a Gaussian in NumPyro's unconstrained
         parameter space, centred on the MAP with the inverse Hessian of the negative
-        log posterior as covariance. This is fast (one Hessian after the MAP) and
+        log posterior as covariance. Each of four Adam starts is refined with curvature-scaled L-BFGS-B.
+        The best certified Hessian is reused. The approximation is
         accurate for well-constrained, near-Gaussian posteriors; it is not reliable
         for multimodal posteriors or parameters pushed against a prior bound.
 
@@ -1648,13 +1737,15 @@ class JAXSEDFit:
             was not positive definite and flat directions were regularized.
         """
         num_samples = int(self.config.inference.num_samples if num_samples is None else num_samples)
-        map_result, model, transforms = self._map_for_gaussian_approx(
-            steps=steps, learning_rate=learning_rate, staged=staged, staged_steps=staged_steps, progress_bar=progress_bar
-        )
+        from .refinement import LaplaceRefiner
+
+        refiner = LaplaceRefiner(self._model)
+        self._fit_map(steps, learning_rate, progress_bar, staged, staged_steps, None, refiner)
+        map_result = self.map_result
         key = jax.random.PRNGKey(self.config.inference.seed + 2)
-        draws, min_eig = jax.jit(
-            lambda k: laplace_draws(model, (), map_result["median"], transforms, num_samples, k)
-        )(key)
+        draws, min_eig = _draw_from_hessian(
+            *refiner.winning_curvature, refiner.unravel, refiner.transforms, num_samples, key
+        )
         self._fit_state = _FitState(map_result=map_result, method="laplace")
         self._fit_state.approx_result = {"method": "laplace", "hessian_min_eigenvalue": float(min_eig)}
         self.samples = {k: np.asarray(v) for k, v in draws.items()}
@@ -2479,6 +2570,12 @@ class JAXSEDFit:
             self._write_hdf5_node(h5f, "mw_ebv", self.context.mw_ebv)
             samples_grp = h5f.create_group("samples")
             self._write_array_group(samples_grp, samples)
+            if (state.approx_result or {}).get("method") == "laplace":
+                self._write_hdf5_node(h5f, "linearized_laplace", state.approx_result)
+            if state.map_result and "starts" in state.map_result:
+                self._write_hdf5_node(h5f, "map_starts", {
+                    "starts": state.map_result["starts"], "best_start": state.map_result["best_start"]
+                })
             if isinstance(state.nuts_result, dict):
                 diagnostics = {
                     key: state.nuts_result[key]
@@ -2593,6 +2690,9 @@ class JAXSEDFit:
                     if "predictive" in h5f
                     else None
                 ),
+                "linearized_laplace": (
+                    cls._read_hdf5_node(h5f, "linearized_laplace") if "linearized_laplace" in h5f else None
+                ),
                 "nuts_diagnostics": (
                     cls._read_hdf5_node(h5f, "nuts_diagnostics")
                     if "nuts_diagnostics" in h5f
@@ -2604,6 +2704,7 @@ class JAXSEDFit:
 
         config = payload["config"]
         if not isinstance(config, FitConfig):
+            config.get("inference", {}).pop("map_screen_starts", None)
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")
@@ -2611,6 +2712,8 @@ class JAXSEDFit:
         predictive = payload.get("predictive")
         fitter.predictive = None if predictive is None else {k: np.asarray(v) for k, v in predictive.items()}
         fitter.nuts_result = payload.get("nuts_diagnostics")
+        if payload.get("linearized_laplace") is not None:
+            fitter._ensure_fit_state().approx_result = payload["linearized_laplace"]
         fitter._saved_summary = payload.get("summary")
         fitter._loaded_posterior_path = posterior_path
         return fitter

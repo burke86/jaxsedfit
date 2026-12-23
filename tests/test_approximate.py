@@ -19,7 +19,7 @@ def conjugate_model():
 
 
 def bounded_model():
-    # A positive parameter: draws must stay in its support.
+    # A parameter with a nonlinear support transform.
     scale = numpyro.sample("scale", dist.LogNormal(0.0, 0.3))
     numpyro.sample("y", dist.Normal(0.0, scale), obs=Y - Y.mean())
 
@@ -62,7 +62,7 @@ def test_gaussian_vi_recovers_a_gaussian_posterior():
     assert np.isclose(np.std(draws["mu"]), np.sqrt(POST_VAR), rtol=0.1)
 
 
-def test_approximations_respect_bounded_supports():
+def test_laplace_centers_scale_and_vi_preserves_support():
     transforms = site_transforms(latent_sites(bounded_model))
     laplace, _ = laplace_draws(bounded_model, (), {"scale": 0.3}, transforms, 2000, jax.random.PRNGKey(2))
     vi, _ = gaussian_vi(
@@ -70,7 +70,7 @@ def test_approximations_respect_bounded_supports():
         steps=300, learning_rate=0.02, num_particles=4, full_rank=False, num_samples=2000,
         rng_key=jax.random.PRNGKey(3),
     )
-    assert np.all(np.asarray(laplace["scale"]) > 0)
+    np.testing.assert_allclose(np.median(laplace["scale"]), 0.3)
     assert np.all(np.asarray(vi["scale"]) > 0)
 
 
@@ -83,3 +83,16 @@ def test_finite_difference_hessian_matches_exact():
         assert np.isclose(float(eig_fd), float(eig_exact), rtol=1e-6, atol=1e-6)
         for site in exact:
             assert np.allclose(fd[site], exact[site], rtol=1e-5, atol=1e-6)
+
+
+def test_linearized_nonlinear_outputs_and_cross_covariance():
+    from jaxsedfit.fitting.approximate import linearized_values
+
+    transforms = site_transforms(latent_sites(bounded_model))
+    point = {"scale": jnp.array(0.3)}
+    samples, eig = laplace_draws(bounded_model, (), point, transforms, 20001, jax.random.PRNGKey(12))
+    outputs = linearized_values(lambda p: jnp.array([p["scale"], p["scale"] ** 2]), point, samples)
+    np.testing.assert_allclose(np.median(outputs, axis=0), [0.3, 0.09], atol=1e-7)
+    jac = np.array([0.3, 0.18])
+    np.testing.assert_allclose(np.cov(outputs.T), np.outer(jac, jac) / eig, rtol=0.05)
+    np.testing.assert_allclose(outputs[:, 1], 0.09 + 0.6 * (outputs[:, 0] - 0.3), atol=1e-7)
