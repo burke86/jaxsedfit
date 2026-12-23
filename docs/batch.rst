@@ -6,7 +6,8 @@ with a single compiled program. Fitting objects one at a time with
 :class:`jaxsedfit.JAXSEDFit` compiles and optimizes each separately. ``fit_batch``
 compiles once and fits a whole chunk of objects together with ``jax.vmap``. Use it
 when you have a catalog: for example, the 1,600-object Chimera validation (MAP plus
-Laplace for every object) takes about 10 minutes on an 8-core laptop.
+Laplace for every object) took about 10 minutes on an 8-core laptop with a single MAP
+start; the four starts used now multiply the optimization time by four.
 
 Supported methods are ``"map"``, ``"laplace"`` and ``"svi"`` (see
 :doc:`inference`). For NUTS or nested sampling, loop over objects with
@@ -45,6 +46,10 @@ small helper, then pass the list to ``fit_batch``:
    batch.map_values[0]["log_stellar_mass"]   # its MAP
    result = batch[0]                         # a FitResult, as from JAXSEDFit.fit()
    result.fitter.plot_sed()
+
+Each object gets four complete MAP optimizations from different random starting
+points, like a single-object fit, and the one with the lowest finite negative log
+posterior is kept. Do not add an outer restart loop.
 
 ``method`` defaults to the first config's ``inference.method``. The MAP, Laplace and
 SVI settings (``map_steps``, ``learning_rate``, ``staged_map``, ``num_samples``,
@@ -118,7 +123,8 @@ Results
   ``fit_batch(configs, derived_sites=["log_sfr_fit", "log_agn_bol_luminosity_fit"])``
   (the AGN luminosity is in log W). They then appear in ``samples``, ``map_values``
   and ``summary_table``.
-* ``diagnostics[i]``: ``loss`` (the negative log posterior at the MAP), plus
+* ``diagnostics[i]``: ``loss`` (the negative log posterior at the MAP),
+  ``start_losses`` (the same for each of the four starts), ``best_start``, plus
   ``hessian_min_eigenvalue`` for Laplace or ``elbo_loss`` for SVI.
 * ``summary_table(sites, percentiles)``: an :class:`astropy.table.Table` of
   percentiles, one row per object.
@@ -126,10 +132,12 @@ Results
   plots and ``save``. It rebuilds that object's model context, which takes about a
   second, because the batch does not keep contexts in memory.
 
-Each fitted object matches the single-object fit of its returned config with the
-same settings: the batched model evaluates the same log density as
-:class:`jaxsedfit.JAXSEDFit`, to numerical precision. Random starting points come from the seed and the object's position in
-``configs``, so results do not depend on ``chunk_size``.
+The batched model evaluates the same log density as :class:`jaxsedfit.JAXSEDFit` on
+the returned config, to numerical precision. Random starting points come from the seed
+and the object's position in ``configs``, so results do not depend on ``chunk_size``,
+but they are not the starting points of the single-object fit. The two can therefore
+keep different solutions for an object whose posterior has several modes of similar
+height.
 
 Performance and memory
 ----------------------

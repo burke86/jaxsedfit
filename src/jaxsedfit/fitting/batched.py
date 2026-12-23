@@ -334,6 +334,8 @@ class BatchedInputs:
         return model
 
 
+# Complete MAP optimizations per object in fit_batch, as in JAXSEDFit.fit_map.
+NUM_MAP_STARTS = 4
 _BATCH_METHODS = {"map": "map", "optax": "map", "laplace": "laplace", "svi": "svi"}
 
 
@@ -420,6 +422,7 @@ def make_batched_fitter(
     learning_rate: float = 5e-3,
     staged: bool = True,
     staged_steps: int | None = None,
+    num_starts: int = 1,
     num_samples: int = 400,
     svi_steps: int = 2000,
     svi_learning_rate: float | None = None,
@@ -434,6 +437,9 @@ def make_batched_fitter(
 
     Parameters mirror :class:`jaxsedfit.config.InferenceConfig`; ``staged_steps``
     defaults to ``steps // 3`` as in :meth:`jaxsedfit.JAXSEDFit.fit_map`.
+    ``num_starts`` complete MAP optimizations are run per object from different random
+    starting points, one after the other, and the finite one with the lowest final loss
+    is kept for each object. The first start does not depend on ``num_starts``.
     ``derived_sites`` names deterministic model sites (e.g. ``"log_sfr_fit"``) to
     evaluate at the MAP and at every draw; they are added to ``map`` and ``samples``.
     ``derived_draw_block`` draws are evaluated at once for every object (see
@@ -453,12 +459,15 @@ def make_batched_fitter(
         later stages start from them updated with the earlier stage. It returns a dict
         with ``samples`` (constrained values per site with leading object and draw
         axes; one draw for ``"map"``), ``map`` (constrained MAP values), ``loss``
-        (final ``-log p(x, z)`` at the MAP) and, for ``"laplace"``,
+        (final ``-log p(x, z)`` at the MAP), ``start_losses`` (the final loss of every
+        start, infinite for a non-finite solution), ``best_start`` and, for ``"laplace"``,
         ``hessian_min_eigenvalue`` or, for ``"svi"``, ``elbo_loss`` (final negative
         ELBO). The program is compiled on the first call and reused for chunks of the
         same size.
     """
     method = _BATCH_METHODS[method]
+    if num_starts < 1:
+        raise ValueError("num_starts must be at least 1.")
     derived_sites = tuple(derived_sites)
     full = bctx.model()
     continuum = bctx.model(**(_CONTINUUM_MODEL_KWARGS if continuum_model_kwargs is None else continuum_model_kwargs))
@@ -537,12 +546,28 @@ def make_batched_fitter(
         @functools.partial(jax.jit, compiler_options=batch_compiler_options())
         def program(keys, arrays, redshift, given):
             map_keys, post_keys = jax.vmap(lambda k: jax.random.split(k))(keys).transpose(1, 0, 2)
-            init_values = {k: v for k, v in given.items() if k in transforms}
-            if staged:
-                values_c, _ = run_c(map_keys, arrays, redshift, {k: v for k, v in given.items() if k in transforms_c})
-                init_values.update({k: v for k, v in values_c.items() if k in transforms})
-            values, loss = run_f(map_keys, arrays, redshift, init_values)
-            out = {"map": values, "loss": loss}
+
+            def run_start(start):
+                # Start 0 uses the keys unchanged, so it is the single-start fit.
+                folded = jax.vmap(lambda k: jax.random.fold_in(k, start))(map_keys)
+                start_keys = jnp.where(start == 0, map_keys, folded)
+                init_values = {k: v for k, v in given.items() if k in transforms}
+                if staged:
+                    values_c, _ = run_c(start_keys, arrays, redshift,
+                                        {k: v for k, v in given.items() if k in transforms_c})
+                    init_values.update({k: v for k, v in values_c.items() if k in transforms})
+                return run_f(start_keys, arrays, redshift, init_values)
+
+            # One start at a time, so memory does not grow with the number of starts.
+            all_values, losses = jax.lax.map(run_start, jnp.arange(num_starts))  # (start, object, ...)
+            finite = jnp.isfinite(losses)
+            for v in all_values.values():
+                finite &= jnp.all(jnp.isfinite(v).reshape(*losses.shape, -1), axis=-1)
+            start_losses = jnp.where(finite, losses, jnp.inf)
+            best = jnp.argmin(start_losses, axis=0)
+            pick = jnp.arange(best.size)
+            values = {k: v[best, pick] for k, v in all_values.items()}
+            out = {"map": values, "loss": losses[best, pick], "start_losses": start_losses.T, "best_start": best}
             if method == "map":
                 out["samples"] = {k: v[:, None] for k, v in values.items()}
             elif method == "laplace":
@@ -674,7 +699,8 @@ class BatchFitResult:
         Per-object constrained MAP value of every latent site and requested derived
         site (all methods start from the MAP).
     diagnostics : list of dict
-        Per-object scalars: ``loss`` (``-log p(x, z)`` at the MAP), plus
+        Per object: ``loss`` (``-log p(x, z)`` at the MAP), ``best_start`` (index of the
+        start it came from) and ``start_losses`` (final loss of each start), plus
         ``hessian_min_eigenvalue`` (Laplace) or ``elbo_loss`` (SVI).
     """
 
@@ -682,7 +708,7 @@ class BatchFitResult:
     method: str
     samples: list[dict[str, np.ndarray]]
     map_values: list[dict[str, np.ndarray]]
-    diagnostics: list[dict[str, float]]
+    diagnostics: list[dict[str, Any]]
 
     def __len__(self) -> int:
         return len(self.configs)
@@ -748,6 +774,10 @@ def fit_batch(
     priors; each group compiles once. Within a group, objects are fitted
     ``chunk_size`` at a time under ``jax.vmap``, and the model contexts for the next
     chunk are built while the current chunk runs.
+
+    As in :meth:`jaxsedfit.JAXSEDFit.fit_map`, every object gets four complete MAP
+    optimizations from different random starting points, and the one with the lowest
+    finite final loss is kept.
 
     Photometric, joint (photometry + spectra) and spectrum-only fits are supported.
     Spectroscopic objects are additionally split into redshift windows that share
@@ -824,6 +854,7 @@ def fit_batch(
             learning_rate=inference.learning_rate,
             staged=inference.staged_map,
             staged_steps=inference.staged_steps,
+            num_starts=NUM_MAP_STARTS,
             num_samples=inference.num_samples,
             svi_steps=inference.svi_steps,
             svi_learning_rate=inference.svi_learning_rate,
@@ -873,7 +904,8 @@ def fit_batch(
                 for j, i in enumerate(chunk):
                     samples[i] = {site: v[j] for site, v in out["samples"].items()}
                     map_values[i] = {site: v[j] for site, v in out["map"].items()}
-                    diag = {"loss": float(out["loss"][j])}
+                    diag = {"loss": float(out["loss"][j]), "best_start": int(out["best_start"][j]),
+                            "start_losses": out["start_losses"][j]}
                     for key in ("hessian_min_eigenvalue", "elbo_loss"):
                         if key in out:
                             diag[key] = float(out[key][j])
