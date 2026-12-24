@@ -58,27 +58,28 @@ CATASTROPHIC_DEX = 5.0
 # luminosity; the host truths are COSMOS2015 LePhare medians. The SDSS luminosities are not
 # corrected for reddening, and the Chimera quasar never passed through the host's dust, so the
 # attenuated AGN luminosity is the like-for-like comparison; the dereddened one also corrects
-# for the fitted host and nuclear screens.
+# for the fitted host and nuclear screens. The luminosity bins are bins of the AGN truth, so
+# each bin spans only 1 dex of it, too little for a least-squares slope (trend_line=False).
 QUANTITIES = {
     "log_stellar_mass": dict(
         site="log_stellar_mass", truth="log_stellar_mass_truth", offset=0.0, title="Stellar mass",
-        label=r"\log_{10}(M_\star/M_\odot)", delta=r"$\Delta\log M_\star$ [dex]", plot="chimera_dmass_vs_mass.png",
+        label=r"\log_{10}(M_\star/M_\odot)", plot="chimera_mass_fit_vs_truth.png",
     ),
     "log_lbol_agn": dict(
         site="log_agn_bol_luminosity_fit", truth="log_lbol_chimera_truth", offset=7.0,  # W -> erg/s
         title="AGN bolometric luminosity (dereddened)", label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
-        delta=r"$\Delta\log L_{\rm bol,AGN}$ [dex]", plot="chimera_dlbol_vs_lbol.png",
+        plot="chimera_lbol_fit_vs_truth.png", trend_line=False,
     ),
     "log_lbol_agn_attenuated": dict(
         site="log_agn_bol_luminosity_attenuated_fit", truth="log_lbol_chimera_truth", offset=7.0,
         title="AGN bolometric luminosity (attenuated)", label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
-        delta=r"$\Delta\log L_{\rm bol,AGN}^{\rm att}$ [dex]", plot="chimera_dlbol_attenuated_vs_lbol.png",
+        plot="chimera_lbol_attenuated_fit_vs_truth.png", trend_line=False,
         catastrophic_dex=None,
     ),
     "log_sfr": dict(
         site="log_sfr_fit", truth="log_sfr_truth", offset=0.0, title="Star formation rate",
-        label=r"\log_{10}({\rm SFR}/M_\odot\,{\rm yr}^{-1})", delta=r"$\Delta\log {\rm SFR}$ [dex]",
-        plot="chimera_dsfr_vs_sfr.png", unscored_label="quiescent host (not scored)",
+        label=r"\log_{10}({\rm SFR}/M_\odot\,{\rm yr}^{-1})",
+        plot="chimera_sfr_fit_vs_truth.png", unscored_label="quiescent host (not scored)",
         note="Scored on star-forming hosts (true log sSFR > −11); quiescent hosts are plotted as open circles. Fitted log sSFR is floored at −12.",
     ),
 }
@@ -316,6 +317,11 @@ def check_metrics(metrics, thresholds) -> list[str]:
 
 
 def plot_results(results, metrics, name, path: Path) -> None:
+    """Fitted vs true value per luminosity bin, with the 1:1 line and a least-squares line.
+
+    A plot of fit against truth shows compression toward the middle directly. A plot of
+    residual against truth also tilts from the truth's own noise, even for a perfect fit.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -326,47 +332,64 @@ def plot_results(results, metrics, name, path: Path) -> None:
 
     plt.style.use(style_path())
     q = QUANTITIES[name]
-    ylim = 3.0
     truth = np.array([r[f"{name}_truth"] for r in results])
-    resid = np.array([r[f"{name}_fit"] for r in results]) - truth
-    lo95 = np.array([r[f"{name}_p02275"] for r in results]) - truth
-    hi95 = np.array([r[f"{name}_p97725"] for r in results]) - truth
+    lo95 = np.array([r[f"{name}_p02275"] for r in results])
+    hi95 = np.array([r[f"{name}_p97725"] for r in results])
+    resid = np.array([_residual(r, name) for r in results])
+    fit = truth + resid  # the fitted value the metrics score (SFR floored at the sSFR floor)
     weight = np.array([r["chimera_QSO_weight"] for r in results])
     bins = np.array([r["luminosity_bin_index"] for r in results])
     scored = np.array([_in_metrics(r, name) for r in results])
     norm = LogNorm(vmin=weight[weight > 0].min(), vmax=weight.max())
-    shown = np.clip(resid, -0.97 * ylim, 0.97 * ylim)  # off-scale points drawn at the edge as triangles
-    clipped = np.abs(resid) > 0.97 * ylim
 
-    fig, axes = plt.subplots(1, len(metrics), figsize=(17.0, 4.2), sharex=True, sharey=True, constrained_layout=True)
+    # One square range for both axes, from the truth: fits far outside it are failures
+    # and are drawn at the edge as triangles.
+    finite_truth = truth[np.isfinite(truth)]
+    lim = (np.floor(np.percentile(finite_truth, 0.5)) - 1.0, np.ceil(np.percentile(finite_truth, 99.5)) + 1.0)
+    pad = 0.03 * (lim[1] - lim[0])
+    clipped = np.isfinite(fit) & ((fit < lim[0] + pad) | (fit > lim[1] - pad))
+    shown = np.clip(fit, lim[0] + pad, lim[1] - pad)
+    one_to_one = np.array(lim)
+    cut = q.get("catastrophic_dex", CATASTROPHIC_DEX)
+
+    fig, axes = plt.subplots(1, len(metrics), figsize=(17.0, 4.9), sharex=True, sharey=True, constrained_layout=True)
     scatter = None
     for ax, m in zip(np.atleast_1d(axes), metrics):
-        sel = (bins == m["bin"]) & np.isfinite(resid)
-        ax.axhline(0.0, color="black", lw=1.0, ls="--", zorder=0)
-        for y in (OUTLIER_DEX, -OUTLIER_DEX):
-            ax.axhline(y, color="0.55", lw=0.9, ls=":", zorder=0)
+        sel = (bins == m["bin"]) & np.isfinite(fit) & np.isfinite(truth)
+        ax.plot(one_to_one, one_to_one, color="black", lw=1.0, ls="--", zorder=0, label="1:1")
+        for dy in (OUTLIER_DEX, -OUTLIER_DEX):
+            ax.plot(one_to_one, one_to_one + dy, color="0.55", lw=0.9, ls=":", zorder=0)
         bars = sel & ~clipped
         # A derived quantity's MAP can fall outside its Laplace draws (e.g. a few SFRs), so clip at zero.
-        yerr = np.clip(np.vstack([resid[bars] - lo95[bars], hi95[bars] - resid[bars]]), 0.0, None)
-        ax.errorbar(truth[bars], resid[bars], yerr=yerr,
+        yerr = np.clip(np.vstack([fit[bars] - lo95[bars], hi95[bars] - fit[bars]]), 0.0, None)
+        ax.errorbar(truth[bars], fit[bars], yerr=yerr,
                     fmt="none", ecolor="0.55", elinewidth=0.8, capsize=1.5, alpha=0.55, zorder=1)
-        for subset, marker in ((sel & scored & ~clipped, "o"), (sel & scored & clipped, "^")):
-            scatter = ax.scatter(truth[subset], np.where(clipped[subset], np.sign(resid[subset]) * 0.97 * ylim,
-                                                         shown[subset]),
-                                 c=weight[subset], cmap="viridis", norm=norm, s=42, alpha=0.9, marker=marker,
-                                 edgecolor="black", linewidth=0.35, zorder=2)
         if not scored.all():
             ax.scatter(truth[sel & ~scored], shown[sel & ~scored], s=30, facecolor="none", edgecolor="0.45",
                        linewidth=0.7, zorder=1.5, label=q.get("unscored_label"))
+        for subset, marker in ((sel & scored & ~clipped, "o"), (sel & scored & clipped & (fit > truth), "^"),
+                               (sel & scored & clipped & (fit < truth), "v")):
+            scatter = ax.scatter(truth[subset], shown[subset], c=weight[subset], cmap="viridis", norm=norm,
+                                 s=42, alpha=0.9, marker=marker, edgecolor="black", linewidth=0.35, zorder=2)
+        # Least-squares line through the scored fits that did not fail.
+        good = sel & scored & np.isfinite(resid) & ((np.abs(resid) <= cut) if cut is not None else True)
+        if q.get("trend_line", True) and good.sum() >= 3 and np.ptp(truth[good]) > 0:
+            slope, intercept = np.polyfit(truth[good], fit[good], 1)
+            r = np.corrcoef(truth[good], fit[good])[0, 1]
+            ax.plot(one_to_one, slope * one_to_one + intercept, color="C3", lw=1.5, zorder=2.5,
+                    label="least-squares fit")
+            ax.text(0.97, 0.04, f"slope = {slope:.2f}\nr = {r:.2f}", transform=ax.transAxes,
+                    ha="right", va="bottom", fontsize=10)
         ax.set_title(f"{m['label']}  (N={m['n']})\noutliers={100 * m['outlier_fraction']:.1f}%, RMS={m['rms']:.2f} dex",
                      fontsize=11)
         ax.set_xlabel(f"True ${q['label']}$")
-        ax.set_ylim(-ylim, ylim)
+        ax.set_xlim(*lim)
+        ax.set_ylim(*lim)
+        ax.set_aspect("equal")
         ax.grid(alpha=0.18)
     first = np.atleast_1d(axes)[0]
-    first.set_ylabel(q["delta"])
-    if not scored.all():
-        first.legend(loc="lower left", fontsize=9)
+    first.set_ylabel(f"Fitted ${q['label']}$")
+    first.legend(loc="upper left", fontsize=9)
     if scatter is not None:
         fig.colorbar(scatter, ax=axes, label="Chimera QSO weight", pad=0.01)
     fig.savefig(path, dpi=110)
@@ -423,7 +446,7 @@ def _detail_tables(metrics, thresholds, image_base_url) -> list[str]:
             lines.append(f"| {m['label']} | {m['n']} | {m.get('n_failed', 0)} | {m['median']:+.3f} | {m['nmad']:.3f} | "
                          f"{m['rms']:.3f}{rms_limit} | {100 * m['outlier_fraction']:.1f}%{out_limit} |")
         if image_base_url:
-            lines += ["", f"![{q['title']} residuals]({image_base_url}/{q['plot']})"]
+            lines += ["", f"![{q['title']}: fitted vs true]({image_base_url}/{q['plot']})"]
     return lines
 
 
@@ -530,7 +553,7 @@ def merge(args) -> int:
 
 
 def _write_run(out, results, phot_results, elapsed, sha) -> None:
-    """Write the per-object results, the per-bin metrics and the residual plots of one run."""
+    """Write the per-object results, the per-bin metrics and the fitted-vs-true plots of one run."""
     metrics = {name: compute_metrics(results, name) for name in QUANTITIES}
     comparison = None
     if phot_results:
