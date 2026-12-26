@@ -1460,7 +1460,7 @@ class JAXSEDFit:
         rng_seed : int
             Seed for the SVI PRNG key.
         updates : dict
-            Compiled steps shared by the four starts of this fit.
+            Compiled steps shared by all starts of this fit.
         init_values : dict[str, Any], optional
             Initial site values for the AutoDelta guide; None uses defaults.
         """
@@ -1533,7 +1533,10 @@ class JAXSEDFit:
         starts = []
         winner = None
         best_loss = np.inf
-        for index in range(4):
+        # Laplace fits get up to four further starts, one at a time, when none is certified.
+        for index in range(4 if refiner is None else 8):
+            if index >= 4 and winner is not None:
+                break
             seed = int(self.config.inference.seed) + 10 * index
             warmup = None
             initial = None
@@ -1587,7 +1590,7 @@ class JAXSEDFit:
                 winner = index, result, point, warmup, initial, curvature
         if winner is None:
             if refiner is not None:
-                raise RuntimeError(f"No certified Laplace mode in four starts: {starts}")
+                raise RuntimeError(f"No certified Laplace mode in {len(starts)} starts: {starts}")
             raise RuntimeError("No finite MAP solution in four starts")
         best_start, svi_result, median, stage1_result, stage1_median, curvature = winner
         if refiner is not None:
@@ -1715,8 +1718,9 @@ class JAXSEDFit:
 
         The posterior is approximated by a Gaussian in NumPyro's unconstrained
         parameter space, centred on the MAP with the inverse Hessian of the negative
-        log posterior as covariance. Each of four Adam starts is refined with curvature-scaled L-BFGS-B.
-        The best certified Hessian is reused. The approximation is
+        log posterior as covariance. Each of four Adam starts is refined with curvature-scaled L-BFGS-B,
+        followed by Newton steps where that stalls. If none is certified, up to four
+        more starts are tried and the first certified one is kept. The best certified Hessian is reused. The approximation is
         accurate for well-constrained, near-Gaussian posteriors; it is not reliable
         for multimodal posteriors or parameters pushed against a prior bound.
 
