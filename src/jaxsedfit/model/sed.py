@@ -1956,6 +1956,7 @@ def evaluate_photometric_state(
         nebular_line_component=local_nebular_line_fluxes,
         local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
         return_diagnostics=True,
+        filter_names=cfg.photometry.filter_names if cfg.photometry is not None else (),
     )
     sed_chi2 = sed_chi2_diagnostics["chi2"]
     sed_n_eff = sed_chi2_diagnostics["n_eff"]
