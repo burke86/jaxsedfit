@@ -590,6 +590,10 @@ class LikelihoodConfig:
     # sets a fixed width.
     fit_spectrum_agn_variability: bool = False
     spectrum_agn_variability_prior_sigma_dex: float | None = None
+    # Reported chi-square uses fixed widths independently of the fitted noise.
+    reference_spectrum_floor: float = 0.08
+    reference_photometry_floor: float = 0.10
+    reference_agn_floor: float = 0.15
 
 @dataclass
 class InferenceConfig:

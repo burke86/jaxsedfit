@@ -91,7 +91,12 @@ from .joint_spectrum import (
     _spectral_nebular_emission_rest,
     _spectrum_continuum_log_pivot,
 )
-from .likelihood import _sample_spectral_jitter_variance, photometric_loglike, spectroscopic_loglike
+from .likelihood import (
+    _sample_spectral_jitter_variance,
+    photometric_loglike,
+    reference_spectroscopic_chi2,
+    spectroscopic_loglike,
+)
 from .line_profiles import _line_gaussians
 from .metallicity import _fixed_metallicity_host_basis, _resolve_tied_metallicity
 from .nebular import _build_nebular_components
@@ -1644,22 +1649,24 @@ def evaluate_photometric_state(
             spec_mask,
         )
         numpyro.deterministic("spectrum_sigma_tot", jnp.sqrt(spec_errors**2 + spec_jitter_variance))
-        spec_logl, spec_chi2_diagnostics = spectroscopic_loglike(
+        spec_logl = spectroscopic_loglike(
             spec_model_fluxes,
             spec_fluxes,
             spec_errors,
             spec_mask,
             spec_jitter_variance,
             cfg.likelihood.spectrum_student_t_df,
-            return_diagnostics=True,
         )
-        spec_chi2 = spec_chi2_diagnostics["chi2"]
-        spec_n_eff = spec_chi2_diagnostics["n_eff"]
-        spec_reduced_chi2 = jnp.where(
-            spec_n_eff > 0.0,
-            spec_chi2 / jnp.maximum(spec_n_eff, 1.0e-30),
-            jnp.asarray(jnp.nan, dtype=jnp.float64),
+        spec_ref = reference_spectroscopic_chi2(
+            spec_model_fluxes,
+            spec_fluxes,
+            spec_errors,
+            spec_mask,
+            cfg.likelihood.reference_spectrum_floor,
         )
+        spec_chi2 = spec_ref["chi2"]
+        spec_n_eff = spec_ref["n_eff"]
+        spec_reduced_chi2 = spec_ref["reduced_chi2"]
         if add_likelihood:
             numpyro.factor("spectroscopy_loglike_factor", spec_logl)
     else:
@@ -1671,6 +1678,7 @@ def evaluate_photometric_state(
         or cfg.likelihood.variability_uncertainty
         or cfg.likelihood.fit_agn_systematics_width
         or cfg.likelihood.agn_systematics_width > 0.0
+        or cfg.likelihood.reference_agn_floor > 0.0
     )
     need_trans_fluxes = include_components or cfg.likelihood.attenuation_model_uncertainty
     # Component SEDs and fluxes for plotting and predictive products.
@@ -1933,7 +1941,7 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
-    logl, sed_chi2_diagnostics = photometric_loglike(
+    logl = photometric_loglike(
         pred_fluxes=pred_fluxes,
         obs_fluxes=obs_fluxes,
         obs_errors=obs_errors,
@@ -1941,6 +1949,34 @@ def evaluate_photometric_state(
         data_mask=data_mask,
         systematics_width=systematics_width,
         agn_systematics_width=agn_systematics_width,
+        likelihood_family=cfg.likelihood.likelihood_family,
+        student_t_df=cfg.likelihood.student_t_df,
+        agn_component=agn_fluxes,
+        variability_component=variability_component,
+        agn_bol_lum_w=agn_bol_luminosity,
+        agn_nev=cfg.likelihood.agn_nev,
+        variability_uncertainty=cfg.likelihood.variability_uncertainty,
+        attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
+        transmitted_fraction=trans_fluxes,
+        lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
+        filter_wavelength=filter_wavelength,
+        redshift=redshift,
+        nebular_line_component=local_nebular_line_fluxes,
+        local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
+    )
+    # Reference (fixed-definition) photometric chi-square: the same variance
+    # model with the fitted systematic and AGN-mismatch widths replaced by
+    # fixed reference floors; diagnostics only.
+    _, sed_chi2_diagnostics = photometric_loglike(
+        pred_fluxes=pred_fluxes,
+        obs_fluxes=obs_fluxes,
+        obs_errors=obs_errors,
+        upper_limits=upper_limits,
+        data_mask=data_mask,
+        systematics_width=jnp.asarray(float(cfg.likelihood.reference_photometry_floor), dtype=jnp.float64),
+        agn_systematics_width=jnp.asarray(
+            float(cfg.likelihood.reference_agn_floor) if fit_agn else 0.0, dtype=jnp.float64
+        ),
         likelihood_family=cfg.likelihood.likelihood_family,
         student_t_df=cfg.likelihood.student_t_df,
         agn_component=agn_fluxes,
