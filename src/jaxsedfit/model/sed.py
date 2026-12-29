@@ -11,6 +11,7 @@ import numpyro.distributions as dist
 from ..context.build import ModelContext
 from ..spectral.reparameterization import TruncatedLogNormal
 from ..spectral.results import SpectralSites
+from . import broad_lines
 from .agn import (
     _balmer_continuum_jax,
     _native_balmer_series,
@@ -27,7 +28,6 @@ from .agn_variability import (
     _sample_spectrum_agn_variability,
 )
 from .aperture import _apply_extended_capture, _host_capture_fraction
-from .broad_lines import BROAD_LINE_GROUPS, _group_broad_line_fluxes, _spectral_broad_group_fluxes
 from .constants import (
     AGN_BOLOMETRIC_CORRECTION_5100,
     BALMER_VEL_KMS_MAX,
@@ -1131,7 +1131,7 @@ def evaluate_photometric_state(
     need_broad_groups = include_components or force_component_fluxes
     if need_broad_groups:
         spectral_broad_group_photometry = jnp.zeros(
-            (pred_fluxes.shape[0], len(BROAD_LINE_GROUPS)), dtype=pred_fluxes.dtype
+            (pred_fluxes.shape[0], len(broad_lines.BROAD_LINE_GROUPS)), dtype=pred_fluxes.dtype
         )
     spectral_custom_broad_photometry = jnp.zeros_like(pred_fluxes)
     spectral_extrapolated_narrow_photometry = jnp.zeros_like(pred_fluxes)
@@ -1523,7 +1523,7 @@ def evaluate_photometric_state(
             )
             if need_broad_groups:
                 spectral_broad_photometry, direct_per_line = spectral_broad_projection
-                spectral_broad_group_photometry = _spectral_broad_group_fluxes(
+                spectral_broad_group_photometry = broad_lines._spectral_broad_group_fluxes(
                     direct_per_line, component_config
                 )
             else:
@@ -1614,7 +1614,7 @@ def evaluate_photometric_state(
                     spectral_extrapolated_broad_photometry, extrap_per_line = spectral_extrapolated_broad_projection
                     spectral_broad_group_photometry = (
                         spectral_broad_group_photometry
-                        + _group_broad_line_fluxes(extrap_per_line, getattr(context.templates, "line_names", None))
+                        + broad_lines._group_broad_line_fluxes(extrap_per_line, getattr(context.templates, "line_names", None))
                     )
                 else:
                     spectral_extrapolated_broad_photometry = spectral_extrapolated_broad_projection
@@ -1629,10 +1629,6 @@ def evaluate_photometric_state(
                     igm,
                 )
                 spectral_extrapolated_narrow_photometry = spectral_extrapolated_narrow_total * host_capture_fraction
-            if need_broad_groups:
-                spectral_broad_group_photometry = spectral_broad_group_photometry.at[:, -1].add(
-                    spectral_custom_broad_photometry
-                )
             shared_spectral_photometry = (
                 spectral_line_photometry
                 + spectral_custom_continuum_photometry
@@ -2023,7 +2019,9 @@ def evaluate_photometric_state(
     numpyro.deterministic("spectral_balmer_photometry", spectral_balmer_photometry)
     numpyro.deterministic("spectral_extrapolated_broad_photometry", spectral_extrapolated_broad_photometry)
     if need_broad_groups:
-        numpyro.deterministic("spectral_broad_group_photometry", spectral_broad_group_photometry)
+        # Custom components have no native family label.
+        grouped = spectral_broad_group_photometry.at[:, -1].add(spectral_custom_broad_photometry)
+        numpyro.deterministic("spectral_broad_group_photometry", grouped)
     numpyro.deterministic("spectral_extrapolated_narrow_photometry", spectral_extrapolated_narrow_photometry)
     numpyro.deterministic("spectral_custom_continuum_photometry", spectral_custom_continuum_photometry)
     numpyro.deterministic("spectral_photometry_adjustment", spectral_photometry_adjustment)
