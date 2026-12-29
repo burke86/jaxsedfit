@@ -8,6 +8,7 @@ import numpyro.distributions as dist
 import pytest
 
 from jaxsedfit.validation.chimera import (
+    CHIMERA_FILTER_NAMES,
     build_chimera_fit_config,
     chimera_data_dir,
     fit_quality_metadata,
@@ -258,24 +259,29 @@ def test_chimera_dataset_adapter_and_subset():
     assert all(np.isfinite(row["resample_weight"]) for row in subset)
 
 
+def _synthetic_chimera_row():
+    row = {"id": "synthetic", "redshift": 0.8}
+    for name in CHIMERA_FILTER_NAMES:
+        row[name] = 1.0
+        row[f"{name}_err"] = 0.1
+    return row
+
+
 def test_build_chimera_fit_config(tmp_path):
-    _require_chimera_data()
-    row = select_chimera_subset(load_chimera_benchmark_dataset())[0]
+    row = _synthetic_chimera_row()
     ssp_path = tmp_path / "fake.h5"
     ssp_path.write_bytes(b"")
     cfg = build_chimera_fit_config(row, dsps_ssp_fn=str(ssp_path))
     assert cfg.observation.object_id == row["id"]
     assert cfg.photometry.filter_names[0] == "u_sdss"
     assert cfg.galaxy.dsps_ssp_fn == str(ssp_path)
-    prior = cfg.prior_config.to_mapping()
-    assert "log_stellar_mass" in prior
-    assert isinstance(prior["log_stellar_mass"], dist.StudentT)
-    assert float(prior["log_stellar_mass"].loc) == 10.0
+    # The benchmark must use the same quasar-host prior as a normal fit.
+    assert cfg.fits_quasar_host
+    assert "log_stellar_mass" not in cfg.prior_config.to_mapping()
 
 
 def test_build_chimera_fit_config_preserves_user_prior_overrides(tmp_path):
-    _require_chimera_data()
-    row = select_chimera_subset(load_chimera_benchmark_dataset())[0]
+    row = _synthetic_chimera_row()
     ssp_path = tmp_path / "fake.h5"
     ssp_path.write_bytes(b"")
     base = build_chimera_fit_config(row, dsps_ssp_fn=str(ssp_path))

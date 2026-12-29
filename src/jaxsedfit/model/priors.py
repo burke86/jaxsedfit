@@ -279,19 +279,14 @@ def _sample_optional_truncnorm(prior_config: dict[str, Any], key: str, default: 
     return _sample_bounded_normal(prior_config, key, default, scale, low, high)
 
 
-def _sample_log_stellar_mass(prior_config: dict[str, Any]):
-    """Sample stellar mass with a less top-heavy default prior.
-
-    By default this uses a heavy-tailed Student-t prior centered lower than the
-    original Normal(10.5, 2.5) benchmark default. Existing Normal-like
-    overrides with only ``loc`` and ``scale`` are still supported.
-
-    Parameters
-    ----------
-    prior_config : dict[str, Any]
-        Flat prior mapping keyed by NumPyro site name.
-    """
-    return _sample_prior(prior_config, "log_stellar_mass", dist.StudentT(df=5.0, loc=10.0, scale=2.0))
+def _sample_log_stellar_mass(context: ModelContext, prior_config: dict[str, Any]):
+    """Sample log10 surviving mass in solar units for the fitted source class."""
+    default = (
+        dist.Normal(10.8, 0.5)
+        if context.fit_config.fits_quasar_host
+        else dist.StudentT(df=5.0, loc=10.0, scale=2.0)
+    )
+    return _sample_prior(prior_config, "log_stellar_mass", default)
 
 
 def _sample_redshift(context: ModelContext, prior_config: dict[str, Any], cfg) -> jnp.ndarray:

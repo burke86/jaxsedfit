@@ -22,7 +22,6 @@ from typing import Any, Iterable
 import zlib
 
 import numpy as np
-import numpyro.distributions as dist
 from astropy.io import fits
 from tqdm.auto import tqdm
 
@@ -368,21 +367,7 @@ def build_chimera_fit_config(row: dict[str, Any], dsps_ssp_fn: str = "tempdata.h
         target_accept_prob=cfg.inference.target_accept_prob,
         seed=DEFAULT_RANDOM_SEED,
     )
-    if cfg.prior_config.stellar_mass is None:
-        cfg.prior_config.stellar_mass = _estimate_chimera_stellar_mass_prior(row)
     return cfg
-
-
-def _estimate_chimera_stellar_mass_prior(row: dict[str, Any]):
-    """Seed a simple stellar-mass prior from one Chimera photometric row.
-
-
-    Parameters
-    ----------
-    row : dict[str, Any]
-        Chimera benchmark row (currently unused; the prior is fixed).
-    """
-    return dist.StudentT(df=5.0, loc=10.0, scale=2.0)
 
 
 def _weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> float:

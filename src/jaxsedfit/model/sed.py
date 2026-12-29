@@ -132,6 +132,26 @@ from .stellar import (
 from .utils import _bool_to_jnp, _np_to_jnp, _safe_log10
 
 
+def _quasar_host_uv_priors(stellar_uv, disk_uv, log_stellar_mass):
+    """Weight the two escaping luminosity densities (W per Angstrom) at 2800 A."""
+    # The rate proxy uses the surviving mass. The ratio addresses a different
+    # degeneracy: a massive host can dominate the UV even at a low specific rate.
+    stellar_uv = jnp.maximum(stellar_uv, 0.0)
+    uv_solar = 2800.0 * stellar_uv / 3.828e26
+    rate = (1.09e-10 * 3.3 * 1e9) * uv_solar / 10.0**log_stellar_mass
+    numpyro.deterministic("stellar_escaping_uv_specific_rate_gyr_inv", rate)
+    numpyro.factor("stellar_escaping_uv_specific_rate_prior", -rate / 0.30)
+
+    # Evaluate the smooth 1 / (1 + (ratio / 0.25)**2) weight in log space.
+    dtype = jnp.result_type(stellar_uv, disk_uv, jnp.float32)
+    floor = jnp.maximum(jnp.asarray(1e-100, dtype=dtype), jnp.finfo(dtype).tiny)
+    log_ratio = jnp.log(jnp.maximum(stellar_uv, floor)) - jnp.log(jnp.maximum(disk_uv, floor))
+    numpyro.deterministic("stellar_to_nuclear_disk_uv_log_ratio", log_ratio)
+    numpyro.deterministic("stellar_uv_fraction_of_stellar_and_disk", jax.nn.sigmoid(log_ratio))
+    log_weight = -jnp.logaddexp(0.0, 2.0 * (log_ratio - jnp.log(0.25)))
+    numpyro.factor("stellar_to_nuclear_disk_uv_ratio_prior", log_weight)
+
+
 def evaluate_photometric_state(
     context: ModelContext,
     include_components: bool = False,
@@ -880,6 +900,14 @@ def evaluate_photometric_state(
     nebular_lines_att_rest = nebular["lines_rest"] * gal_att_factor
     nebular_continuum_att_rest = nebular["continuum_rest"] * gal_att_factor
     disk_att_rest = disk_rest * agn_att_factor
+    if cfg.fits_quasar_host:
+        # Once per source, after the stellar and disk dust screens but before
+        # aperture losses and IGM absorption. Exclude lines and nebular light.
+        _quasar_host_uv_priors(
+            jnp.interp(2800.0, rest_wave, host_rest * gal_att_factor),
+            jnp.interp(2800.0, rest_wave, disk_att_rest),
+            host_state["log_stellar_mass"],
+        )
     # The compact torus is seen through the same foreground host screen as
     # the rest of the source. Its own nuclear obscuration is already encoded
     # by the torus template, so do not apply the additional AGN E(B-V).

@@ -1173,6 +1173,11 @@ class FitConfig:
             if shared.components:
                 self.agn.components = shared.components
 
+    @property
+    def fits_quasar_host(self) -> bool:
+        """Whether the fit separates a type 1 quasar disk from its host."""
+        return bool(self.galaxy.fit_host and self.agn.fit_agn and self.agn.agn_type == 1)
+
     def validate(self) -> None:
         """Validate nested config components that require runtime checks."""
         # Re-apply a shared spectrum config in case it was assigned or edited
@@ -1191,6 +1196,8 @@ class FitConfig:
             raise ValueError("Provide photometry, spectroscopy, or both.")
         if not self.galaxy.fit_host and not self.agn.fit_agn:
             raise ValueError("At least one of galaxy.fit_host or agn.fit_agn must be True.")
+        if self.fits_quasar_host and not self.galaxy.rest_wave_min <= 2800.0 <= self.galaxy.rest_wave_max:
+            raise ValueError("The rest wavelength grid must cover 2800 Angstrom for a quasar host fit.")
         self.prior_config.validate()
         if (
             self.galaxy.tie_stellar_nebular_metallicity

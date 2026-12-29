@@ -4,7 +4,9 @@ Simulation
 Batched forward simulation of broadband photometry for mock catalogues, population
 studies, prior predictive checks and training data for simulation-based (amortized)
 inference. Parameters you pass are held fixed; every other model parameter is drawn from
-the priors in the :class:`FitConfig`.
+the individual distributions in the :class:`FitConfig`. Forward draws do not
+include the joint quasar host UV weights in :doc:`../likelihood`. Prior
+predictive checks of that joint prior require reweighting the draws.
 
 .. code-block:: python
 
