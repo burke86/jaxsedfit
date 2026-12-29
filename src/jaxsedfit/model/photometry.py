@@ -240,14 +240,22 @@ def _packed_filter_transmission(curves, obs_wave):
     return trans.reshape((-1,) + obs_wave.shape)
 
 
-def _project_local_grid_filters(context: ModelContext, obs_line_wave, flux_lambda):
-    """Project local line grids (n_lines, n_local) of f_lambda through every packed filter, in mJy."""
+def _project_local_grid_filters(context: ModelContext, obs_line_wave, flux_lambda, *, return_per_line=False):
+    """Project local line grids (n_lines, n_local) through every packed filter, in mJy.
+
+    Optionally return the individual transmitted line contributions (n_filters,
+    n_lines) alongside the unchanged total.
+    """
     curves = context.packed_filter_curves_jax
     trans = _packed_filter_transmission(curves, obs_line_wave)
-    numer = jnp.sum(jnp.trapezoid(trans * flux_lambda[None], obs_line_wave[None], axis=-1), axis=-1)
-    f_lambda = numer / jnp.maximum(curves.denom, 1.0e-30)
+    numer_by_line = jnp.trapezoid(trans * flux_lambda[None], obs_line_wave[None], axis=-1)
+    denom = jnp.maximum(curves.denom, 1.0e-30)
     eff_wave = context.filter_effective_wavelength_jax
-    return 1.0e-10 / 299792458.0 * 1.0e29 * eff_wave * eff_wave * f_lambda
+    conversion = 1.0e-10 / 299792458.0 * 1.0e29 * eff_wave * eff_wave
+    total = conversion * (jnp.sum(numer_by_line, axis=-1) / denom)
+    if return_per_line:
+        return total, conversion[:, None] * (numer_by_line / denom[:, None])
+    return total
 
 
 def _project_local_line_filters(
@@ -307,6 +315,7 @@ def _project_integrated_local_line_filters(
     *,
     spectral_state=None,
     spectral_component_cfg=None,
+    return_per_line=False,
 ):
     """Project integrated line luminosities through filters on local grids.
 
@@ -359,7 +368,9 @@ def _project_integrated_local_line_filters(
             spectral_state,
             config=bal_only_cfg,
         )["bal_transmission"]
-    return _project_local_grid_filters(context, obs_line_wave, flux_lambda)
+    return _project_local_grid_filters(
+        context, obs_line_wave, flux_lambda, return_per_line=return_per_line
+    )
 
 
 def _local_integrated_line_obs_sed(

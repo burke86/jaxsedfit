@@ -477,6 +477,17 @@ The aperture/captured outputs explicitly identify spatial losses.
    * - ``spectral_extrapolated_broad_photometry``
      - mJy
      - Extrapolated broad contribution from shared spectral features; photometry uses measurement order, obs_sed uses obs_wave. Extrapolated outputs describe features projected beyond the fitted spectral coverage.
+   * - ``spectral_broad_group_photometry``
+     - mJy
+     - Joint spectral broad-line flux by measurement and family, with shape
+       (number of measurements, 4) per draw. Columns are Mg II, C IV, C III]
+       (including named blends) and other broad lines. Includes fitted and
+       extrapolated contributions through the same filter and attenuation
+       projection; unnamed inline and custom broad lines contribute to the
+       other column. The four columns sum to shared broad-line photometry,
+       excluding narrow lines, Fe II and Balmer continuum. Available in
+       photometry and plot predictions; rows are zero when there is no
+       shared spectral broad-line contribution.
    * - ``spectral_extrapolated_narrow_photometry``
      - mJy
      - Extrapolated narrow contribution from shared spectral features; photometry uses measurement order, obs_sed uses obs_wave. Extrapolated outputs describe features projected beyond the fitted spectral coverage.
