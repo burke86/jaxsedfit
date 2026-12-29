@@ -20,6 +20,9 @@ from jaxsedfit.config import (
     PhotometryData,
     PriorConfig,
     SpectroscopyData,
+    AGNPriorConfig,
+    fit_config_from_mapping,
+    serialize_config,
 )
 from jaxsedfit.fitting.core import JAXSEDFit
 from jaxsedfit.model.constants import GRAHSP_PL_BEND_LOC_A, GRAHSP_PL_BEND_WIDTH, GRAHSP_PL_CUTOFF_A
@@ -33,6 +36,7 @@ from jaxsedfit.model.photometry import (
 )
 from jaxsedfit.model.sed import evaluate_photometric_state, grahsp_photometric_model
 from jaxsedfit.context.build import build_model_context
+from jaxsedfit.spectral.reparameterization import SplitNormal
 
 
 def _patch_ssp(monkeypatch):
@@ -490,7 +494,6 @@ def test_default_torus_and_agn_feature_priors(monkeypatch):
     linear_uniform_bounds = {
         "cool_lam": (10.0, 30.0),
         "cool_width": (0.2, 0.65),
-        "hot_lam": (1.0, 5.5),
         "hot_width": (0.2, 0.65),
     }
     for key, (low, high) in linear_uniform_bounds.items():
@@ -498,6 +501,14 @@ def test_default_torus_and_agn_feature_priors(monkeypatch):
         assert prior.__class__.__name__ == "Uniform"
         np.testing.assert_allclose(np.asarray(prior.low), low)
         np.testing.assert_allclose(np.asarray(prior.high), high)
+
+    hot_lam = tr["hot_lam"]["fn"]
+    log_peak = np.log(2.0)
+    # The physical prior includes the exp-transform Jacobian.
+    for log_value, expected_drop in ((log_peak, 0.0), (log_peak - 0.30, 2.0), (log_peak + 0.70, 2.0)):
+        actual = hot_lam.log_prob(np.exp(log_value)) + log_value
+        central = hot_lam.log_prob(2.0) + log_peak
+        np.testing.assert_allclose(central - actual, expected_drop, atol=1e-10)
 
     si = tr["si"]["fn"]
     assert si.__class__.__name__ == "Normal"
@@ -521,6 +532,36 @@ def test_default_torus_and_agn_feature_priors(monkeypatch):
         assert prior.__class__.__name__ == "LogUniform"
         np.testing.assert_allclose(np.asarray(prior.low), low)
         np.testing.assert_allclose(np.asarray(prior.high), high)
+
+
+@pytest.mark.parametrize("log_override", [False, True])
+def test_hot_dust_explicit_prior_override(monkeypatch, log_override):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg()
+    data = _fixed_component_data()
+    if log_override:
+        cfg.prior_config.agn = AGNPriorConfig(
+            log_hot_lam=SplitNormal(np.log(3.0), 0.2, 0.4)
+        )
+        data.pop("hot_lam")
+        data["log_hot_lam"] = np.log(3.0)
+    else:
+        cfg.prior_config.agn = AGNPriorConfig(hot_lam=dist.LogNormal(np.log(3.0), 0.2))
+        data["hot_lam"] = 3.0
+    cfg = fit_config_from_mapping(serialize_config(cfg))
+    tr = _deterministic_trace(build_model_context(cfg), data)
+    assert float(tr["hot_lam"]["value"]) == pytest.approx(3.0)
+    if log_override:
+        assert tr["hot_lam"]["type"] == "deterministic"
+        prior = tr["log_hot_lam"]["fn"]
+        assert isinstance(prior, SplitNormal)
+        assert float(prior.loc) == pytest.approx(np.log(3.0))
+        assert float(prior.scale_low) == pytest.approx(0.2)
+        assert float(prior.scale_high) == pytest.approx(0.4)
+    else:
+        assert tr["hot_lam"]["type"] == "sample"
+        assert "log_hot_lam" not in tr
+        assert isinstance(tr["hot_lam"]["fn"], dist.LogNormal)
 
 
 def test_component_rest_and_observed_seds_sum_to_total(monkeypatch):
