@@ -699,6 +699,18 @@ def test_host_size_prior_has_fixed_physical_scale(monkeypatch, sample_redshift):
     assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(0.7))
 
 
+def test_inactive_host_capture_reports_only_reference_radius(monkeypatch):
+    from astropy.cosmology import Planck18
+
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False)
+    cfg.likelihood.use_host_capture_model = False
+    tr = _deterministic_trace(build_model_context(cfg))
+    assert "log_host_capture_scale_arcsec" not in tr
+    expected = 5.0 * Planck18.arcsec_per_kpc_proper(cfg.observation.redshift).value
+    assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(expected))
+
+
 def test_explicit_angular_host_size_prior_is_retained(monkeypatch):
     _patch_ssp(monkeypatch)
     cfg = _cfg(fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0])

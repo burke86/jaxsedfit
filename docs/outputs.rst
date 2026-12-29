@@ -301,7 +301,8 @@ Aperture, calibration, and likelihood outputs
      - Sampled redshift and the redshift used in model predictions; fixed redshift appears only as the derived value.
    * - ``log_host_capture_scale_arcsec``, ``log_host_capture_scale_arcsec_fit``
      - ln(arcsec)
-     - Characteristic size in the host capture model.
+     - Projected half-light radius. With host capture disabled the derived field
+       reports the angular equivalent of the 5 kpc reference radius only.
    * - ``host_capture_slope_fit``
      - dimensionless
      - Capture-model slope; currently fixed at 2.
