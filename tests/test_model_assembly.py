@@ -3,6 +3,7 @@ import jax
 import jax.numpy as jnp
 import numpyro.distributions as dist
 import pytest
+from astropy.cosmology import Planck18
 from numpyro.handlers import seed, substitute, trace
 
 from jaxsedfit.config import (
@@ -675,6 +676,40 @@ def test_dl07_uses_prospector_uniform_umin_prior_and_fixed_umax(monkeypatch):
     emitted = -np.trapezoid(dust_lnu, 2.99792458e18 / wave)
     expected = 10.0 ** float(_site(tr, "log_dust_luminosity_fit"))
     assert emitted == pytest.approx(expected, rel=2.0e-3)
+
+
+@pytest.mark.parametrize("sample_redshift", [False, True])
+def test_host_size_prior_has_fixed_physical_scale(monkeypatch, sample_redshift):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0])
+    cfg.likelihood.use_host_capture_model = True
+    cfg.galaxy.cosmology_h0 = 72.0
+    cfg.observation.redshift = 1.0
+    data = {"log_host_capture_scale_arcsec": np.log(0.7)}
+    if sample_redshift:
+        cfg.observation.redshift_mode = "fit"
+        cfg.observation.redshift_err = 0.4
+        data["redshift"] = 1.5
+    expected_redshift = 1.5 if sample_redshift else 1.0
+    tr = _deterministic_trace(build_model_context(cfg), data)
+    fn = tr["log_host_capture_scale_arcsec"]["fn"]
+    expected = np.log(5.0 * Planck18.arcsec_per_kpc_proper(expected_redshift).value)
+    np.testing.assert_allclose(fn.loc, expected, rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(fn.scale, 0.25 * np.log(10.0), rtol=1e-10)
+    assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(0.7))
+
+
+def test_explicit_angular_host_size_prior_is_retained(monkeypatch):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0])
+    cfg.likelihood.use_host_capture_model = True
+    cfg.prior_config.likelihood.log_host_capture_scale_arcsec = dist.Normal(-1.0, 0.2)
+    tr = _deterministic_trace(
+        build_model_context(cfg), {"log_host_capture_scale_arcsec": -0.9}
+    )
+    fn = tr["log_host_capture_scale_arcsec"]["fn"]
+    np.testing.assert_allclose(fn.loc, -1.0)
+    np.testing.assert_allclose(fn.scale, 0.2)
 
 
 def test_host_capture_scales_energy_balance_dust(monkeypatch):
