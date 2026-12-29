@@ -145,9 +145,10 @@ class SpectroscopyData:
     """Observed spectral measurements on an observed-frame wavelength grid.
 
     ``aperture_diameter_arcsec`` and ``psf_fwhm_arcsec`` describe the fiber or
-    slit and the seeing. With the host capture model on, the extended host and
-    the AGN narrow lines enter the spectrum with the fraction of their light
-    that falls in the aperture after the seeing blur. With only one of the two
+    slit and the seeing. With the host capture model on, the extended
+    host enters the spectrum with the fraction of its light that falls in
+    the aperture after the seeing blur. Compact AGN narrow lines follow
+    the nuclear point-source aperture capture. With only one of the two
     given, that one sets the capture radius.
 
     ``flux_calibration`` says how the spectrum was flux calibrated when both

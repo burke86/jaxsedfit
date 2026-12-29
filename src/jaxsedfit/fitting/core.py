@@ -8,6 +8,7 @@ products, and saves, loads and plots fits.
 from __future__ import annotations
 
 import gc
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Iterable, Mapping
@@ -553,6 +554,7 @@ def _get_nested_sampler_cls():
 class JAXSEDFit:
     """High-level single-object fitting interface for jaxsedfit."""
     _POSTERIOR_BUNDLE_SUFFIX = ".h5"
+    _APERTURE_MODEL = "gaussian_psf_compact_narrow_v1"
 
     def __init__(self, config: FitConfig):
         """Initialize the fitter and build its static model context.
@@ -654,6 +656,7 @@ class JAXSEDFit:
         state = self._ensure_fit_state()
         state.samples = value
         state.predictive = None
+        self._posterior_aperture_model = self._APERTURE_MODEL
         state.predictive_cache = None
 
     @property
@@ -2578,6 +2581,7 @@ class JAXSEDFit:
         with h5py.File(out, "w") as h5f:
             h5f.attrs["posterior_bundle_format"] = "jaxsedfit_samples_meta_v2"
             h5f.attrs["time_averaged_width"] = "s_mean"
+            h5f.attrs["aperture_model"] = getattr(self, "_posterior_aperture_model", self._APERTURE_MODEL)
             self._write_hdf5_node(h5f, "config", serialize_config(self.config))
             self._write_hdf5_node(h5f, "mw_ebv", self.context.mw_ebv)
             samples_grp = h5f.create_group("samples")
@@ -2695,6 +2699,7 @@ class JAXSEDFit:
             width_site = h5f.attrs.get("time_averaged_width")
             payload = {
                 "config": cls._read_hdf5_node(h5f, "config"),
+                "aperture_model": h5f.attrs.get("aperture_model"),
                 "summary": cls._read_hdf5_node(h5f, "summary") if "summary" in h5f else None,
                 "mw_ebv": cls._read_hdf5_node(h5f, "mw_ebv") if "mw_ebv" in h5f else None,
                 "samples": {k: np.asarray(h5f["samples"][k][()]) for k in h5f["samples"].keys()},
@@ -2716,6 +2721,7 @@ class JAXSEDFit:
             raise ValueError(f"Unsupported posterior bundle schema: {posterior_path}")
 
         config = payload["config"]
+        aperture_model = payload.get("aperture_model")
         if not isinstance(config, FitConfig):
             config.get("inference", {}).pop("map_screen_starts", None)
             # Fixed-floor diagnostics in older bundles used the same site names.
@@ -2754,10 +2760,25 @@ class JAXSEDFit:
                     if "s_mean" in sites:
                         raise ValueError("Posterior contains two mean-flux width sites.")
                     sites["s_mean"] = sites.pop("s_sdss")
+            # Historical bundles may carry superseded model choices. Preserve
+            # saved samples and predictions; regeneration follows the current law.
+            psf = config.get("galaxy", {}).pop("psf_host_response", None)
+            lines = config.get("agn", {}).pop("narrow_line_spatial", None)
+            if aperture_model is None and psf == "gaussian_fit" and lines == "point_like":
+                aperture_model = cls._APERTURE_MODEL
+            if aperture_model != cls._APERTURE_MODEL:
+                warnings.warn(
+                    "This posterior predates the current Gaussian PSF and compact narrow-line "
+                    "capture model. Stored samples are retained; regenerated predictions use "
+                    "the current model. Refit for updated inference.",
+                    UserWarning,
+                    stacklevel=2,
+                )
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")
         fitter.samples = None if samples is None else {k: np.asarray(v) for k, v in samples.items()}
+        fitter._posterior_aperture_model = aperture_model or "legacy_or_unspecified"
         predictive = payload.get("predictive")
         fitter.predictive = None if predictive is None else {k: np.asarray(v) for k, v in predictive.items()}
         fitter.nuts_result = payload.get("nuts_diagnostics")

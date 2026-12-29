@@ -599,7 +599,7 @@ per-spectrum calibration and aperture capture.
      - The broad high-order Balmer series (H-epsilon and up) on its own, included in ``spectral_balmer_model``.
    * - ``spectral_line_model_aperture``, ``spectral_line_model_narrow_aperture``
      - mJy per pixel
-     - Line contribution after extended narrow-line aperture capture.
+     - Line contribution after compact narrow-line point-source aperture capture.
    * - ``spec_wave_obs``
      - Å
      - Concatenated observed spectral wavelength grid.
@@ -735,3 +735,10 @@ at the named rest wavelength. Physical-host fits can also expose
 For scientific use, retain the fit configuration with the samples: it records
 which components, metallicity convention, template normalizations, line ties,
 and fixed values gave meaning to the output names.
+
+
+The current aperture model uses Gaussian PSF-fitting response for PSF host
+photometry and treats AGN narrow-line emission as a compact source. Loading an
+older posterior preserves its saved samples and any stored predictions. When
+predictions are regenerated, the current aperture model is evaluated; refit old
+posteriors to obtain inference under the updated aperture model.

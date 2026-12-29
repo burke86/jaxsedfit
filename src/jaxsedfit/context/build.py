@@ -122,6 +122,9 @@ class ModelContext:
     positive_detected_mask: np.ndarray
     effective_spatial_scale_arcsec: np.ndarray
     photometry_total_capture: np.ndarray
+    # True for bands whose spatial scale is the Gaussian-PSF effective radius
+    # (finite positive PSF FWHM, no aperture diameter, not total flux).
+    photometry_psf_scale: np.ndarray
     spec_wave_obs: np.ndarray
     spec_fluxes: np.ndarray
     spec_errors: np.ndarray
@@ -204,8 +207,9 @@ def build_model_context(cfg: FitConfig, spec_pad_to: Sequence[int] | None = None
     # coordinate.  For a Gaussian, sqrt(2) * sigma encloses 1 - exp(-1) of
     # the light, matching the characteristic radius used by the capture law.
     psf_effective_radius_arcsec = np.sqrt(2.0) * psf_fwhm_arcsec / 2.354820045
+    has_phot_aperture = np.isfinite(aperture_diameter_arcsec) & (aperture_diameter_arcsec > 0.0)
     effective_spatial_scale_arcsec = np.where(
-        np.isfinite(aperture_diameter_arcsec) & (aperture_diameter_arcsec > 0.0),
+        has_phot_aperture,
         0.5 * aperture_diameter_arcsec,
         psf_effective_radius_arcsec,
     )
@@ -219,6 +223,10 @@ def build_model_context(cfg: FitConfig, spec_pad_to: Sequence[int] | None = None
     # "unknown" bands without a spatial scale are also taken as total flux; only
     # bands labeled psf/aperture/fiber without a scale get a free capture fraction.
     has_phot_scale = np.isfinite(effective_spatial_scale_arcsec) & (effective_spatial_scale_arcsec > 0.0)
+    photometry_psf_scale = (
+        ~has_phot_aperture & has_phot_scale
+        & ~np.isin(photometry_methods, ("aperture", "fiber"))
+    )
     photometry_total_capture = np.isin(
         photometry_methods,
         ("profile", "auto", "model", "cmodel", "petrosian"),
@@ -529,6 +537,7 @@ def build_model_context(cfg: FitConfig, spec_pad_to: Sequence[int] | None = None
         positive_detected_mask=positive_detected_mask,
         effective_spatial_scale_arcsec=np.asarray(effective_spatial_scale_arcsec, dtype=float),
         photometry_total_capture=np.asarray(photometry_total_capture, dtype=bool),
+        photometry_psf_scale=np.asarray(photometry_psf_scale & ~photometry_total_capture, dtype=bool),
         spec_wave_obs=np.asarray(spec_wave_obs, dtype=float),
         spec_fluxes=np.asarray(spec_fluxes, dtype=float),
         spec_errors=np.asarray(spec_errors, dtype=float),
