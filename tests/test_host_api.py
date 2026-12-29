@@ -146,3 +146,17 @@ def test_host_surviving_and_formed_mass_accounting_is_closed():
 
     assert formed * surviving_fraction == pytest.approx(target_surviving, rel=2.0e-12)
     assert final_history_mass == pytest.approx(formed, rel=2.0e-12)
+
+
+def test_public_host_api_keeps_nonquasar_stellar_mass_prior():
+    basis = _toy_host_basis()
+
+    def model():
+        return build_host_state(basis, {}, host_sfh_model="delayed", t_obs_gyr=1.2)
+
+    tr = trace(seed(model, 31)).get_trace()
+    prior = tr["log_stellar_mass"]["fn"]
+    assert isinstance(prior, numpyro.distributions.StudentT)
+    np.testing.assert_allclose([prior.df, prior.loc, prior.scale], [5.0, 10.0, 2.0])
+    assert "stellar_escaping_uv_specific_rate_prior" not in tr
+    assert "stellar_to_nuclear_disk_uv_ratio_prior" not in tr
