@@ -61,6 +61,7 @@ class LaplaceRefiner:
             transform = getattr(site["fn"], "laplace_transform", None)
             if transform is not None:
                 self.transforms[name] = transform()
+        self.has_hot_dust = any(k in self.transforms for k in ("hot_lam", "log_hot_lam"))
         self.unravel = None
 
     def refine(self, point):
