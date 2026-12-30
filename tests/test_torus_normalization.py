@@ -171,9 +171,11 @@ def test_spectral_continuum_does_not_depend_on_spectrum_red_end(fake_ssp):
 
 
 def test_spectral_torus_matches_photometric_torus(fake_ssp):
-    # A negligible host screen: the photometric torus is behind the host screen and the
-    # spectral-pixel torus is not, a separate difference that this test does not cover.
-    context, tr = _trace(_cfg(WAVE_FULL.max()), {"log_ebv_gal": np.log(1.0e-9)})
+    # Compare identical epochs on the two grids through the same host screen.
+    context, tr = _trace(_cfg(WAVE_FULL.max()), {
+        "log_ebv_gal": np.log(0.2),
+        "spectrum_agn_variability_z": np.array(0.0),
+    })
     spec_wave = np.asarray(context.spec_wave_obs)
     sed_on_pixels = np.asarray(
         _flambda_to_mjy(spec_wave, np.interp(spec_wave, np.asarray(context.obs_wave), np.asarray(tr["torus_obs_sed"]["value"])))
