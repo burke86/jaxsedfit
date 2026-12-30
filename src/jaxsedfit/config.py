@@ -585,10 +585,9 @@ class LikelihoodConfig:
     # Per-spectrum AGN variability relative to the photometry. When enabled,
     # each spectrum gets its own ln A_i, applied to the AGN parts as above;
     # the host and the narrow lines are not rescaled. ``ln A_i`` has a Normal
-    # prior with width 0.1 dex by default. Set the width to None to use
-    # sqrt(ln(1 + nev)) in natural logs from Simm+2016 (agn_nev cap).
+    # prior with width 0.1 dex at the reference wavelength.
     fit_spectrum_agn_variability: bool = True
-    spectrum_agn_variability_prior_sigma_dex: float | None = 0.1
+    spectrum_agn_variability_prior_sigma_dex: float = 0.1
 
 @dataclass
 class InferenceConfig:

@@ -144,7 +144,6 @@ def _broad_line_responsivity(responsivity, rest_wave):
 def _sample_spectrum_agn_variability(
     cfg,
     prior_config,
-    agn_bol_luminosity,
     spec_wave_obs,
     redshift,
     spec_spectrum_index,
@@ -172,14 +171,10 @@ def _sample_spectrum_agn_variability(
         ``index`` (shared wavelength index) and ``responsivity`` (by part).
     """
     lcfg = cfg.likelihood
-    if lcfg.spectrum_agn_variability_prior_sigma_dex is None:
-        nev = _agn_variability_nev(agn_bol_luminosity, lcfg.agn_nev)
-        sigma_ln = jnp.sqrt(jnp.log1p(nev))
-    else:
-        sigma_ln = jnp.asarray(
-            np.log(10.0) * float(lcfg.spectrum_agn_variability_prior_sigma_dex),
-            dtype=jnp.float64,
-        )
+    width = float(lcfg.spectrum_agn_variability_prior_sigma_dex)
+    if not np.isfinite(width) or width <= 0:
+        raise ValueError("spectrum_agn_variability_prior_sigma_dex must be positive and finite")
+    sigma_ln = jnp.asarray(np.log(10.0) * width, dtype=jnp.float64)
     z_prior = dist.Normal(0.0, 1.0)
     z = numpyro.sample(
         "spectrum_agn_variability_z",

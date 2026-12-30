@@ -1302,7 +1302,6 @@ def evaluate_photometric_state(
             spec_agn_variability = _sample_spectrum_agn_variability(
                 cfg,
                 prior_config,
-                agn_bol_luminosity,
                 spec_wave_obs,
                 redshift,
                 spec_spectrum_index,
