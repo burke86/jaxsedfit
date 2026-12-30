@@ -53,3 +53,25 @@ def test_filter_count_mismatch():
     import pytest
     with pytest.raises(ValueError, match="band count"):
         _chi2(filter_names=("u_sdss",))
+
+
+def test_sdss_mean_names_reach_every_model_evaluation(monkeypatch):
+    from numpyro.handlers import seed, trace
+    from jaxsedfit.context.build import build_model_context
+    from jaxsedfit.model import sed
+    from test_model_assembly import _cfg, _patch_ssp
+
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_host=False)
+    cfg.photometry.filter_names[0] = cfg.filters.curves[0].name = "r_sdss"
+    context = build_model_context(cfg)
+    original = sed.photometric_loglike
+    calls = []
+
+    def record(**kw):
+        calls.append(tuple(kw.get("filter_names", ())))
+        return original(**kw)
+
+    monkeypatch.setattr(sed, "photometric_loglike", record)
+    trace(seed(sed.grahsp_photometric_model, 0)).get_trace(context)
+    assert calls and all(names == ("r_sdss",) for names in calls)
