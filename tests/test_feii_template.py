@@ -1,4 +1,4 @@
-"""The only built-in Fe II template is the jaxqsofit UV + optical composite.
+"""The default Fe II composite uses Tsuzuki at 2200-3500 A.
 
 The vendored files ``fe_uv.txt`` and ``fe_optical.txt`` are copied unchanged
 from jaxqsofit. Both are rest-frame f_lambda in erg/s/cm2/A with log10
@@ -50,6 +50,12 @@ def _native_pieces():
     uv = np.genfromtxt(str(_resource("fe_uv.txt")))
     op = np.genfromtxt(str(_resource("fe_optical.txt")))
     uv_wave, uv_flux = 10.0 ** uv[:, 0], np.maximum(uv[:, 1], 0.0)
+    from io import BytesIO
+    from jaxsedfit.context.tsuzuki import uv_table
+
+    ts_wave, ts_flux = np.loadtxt(BytesIO(uv_table()), unpack=True)
+    mask = (uv_wave >= 2200) & (uv_wave <= 3500)
+    uv_flux[mask] = np.interp(uv_wave[mask], ts_wave, ts_flux)
     op_wave, op_flux = 10.0 ** op[:, 0], np.maximum(op[:, 1], 0.0)
     keep = (op_wave > 3686.0) & (op_wave < 7484.0)
     return uv_wave, uv_flux, _air_to_vacuum(op_wave[keep]), op_flux[keep]
@@ -85,9 +91,9 @@ def test_old_grahsp_feii_file_is_no_longer_shipped():
     assert not _resource("Fe_d11-m20-20.5.txt").is_file()
 
 
-def test_default_feii_template_name_is_jaxqsofit():
-    assert FEII_TEMPLATE_NAME == "jaxqsofit"
-    assert FeIITemplate().name == "jaxqsofit"
+def test_default_feii_template_name_is_tsuzuki():
+    assert FEII_TEMPLATE_NAME == "composite_with_full_Tsuzuki06_UV_2200_3500"
+    assert FeIITemplate().name == "composite_with_full_Tsuzuki06_UV_2200_3500"
 
 
 def test_default_template_is_the_native_composite_with_one_common_scale():
@@ -113,6 +119,8 @@ def test_gap_between_the_pieces_is_filled_by_linear_interpolation():
     scale = FEII_OPTICAL_BAND_MEAN / _band_mean(op_wave, op_flux, *FEII_OPTICAL_BAND_A)
     gap = (wave > uv_wave[-1]) & (wave < op_wave[0])
     assert np.count_nonzero(gap) > 10
+    # The bridge was constructed before the UV replacement.
+    uv_flux[-1] = np.loadtxt(str(_resource("fe_uv.txt")))[-1, 1]
     expected = scale * np.interp(wave[gap], [uv_wave[-1], op_wave[0]], [uv_flux[-1], op_flux[0]])
     np.testing.assert_allclose(flux[gap], expected, rtol=1.0e-12, atol=0.0)
     assert np.all(flux[gap] > 0.0)
@@ -161,11 +169,11 @@ def test_template_keeps_the_native_uv_to_optical_flux_ratio():
     ratio = _band_mean(templates.feii_wave, templates.feii_lumin, 2200.0, 3090.0) / FEII_OPTICAL_BAND_MEAN
     assert ratio == pytest.approx(expected_ratio, rel=1.0e-10)
     # Mean f_lambda over 2200-3090 A over the mean over 4434-4684 A in the raw files.
-    assert ratio == pytest.approx(2.2133, rel=1.0e-4)
+    assert ratio == pytest.approx(2.638666, rel=1.0e-4)
     # Tsuzuki et al. (2006) bands U1 (2200-2660 A) and O1 (4400-4700 A), integrated fluxes.
     u1 = _band_mean(templates.feii_wave, templates.feii_lumin, 2200.0, 2660.0) * 460.0
     o1 = _band_mean(templates.feii_wave, templates.feii_lumin, 4400.0, 4700.0) * 300.0
-    assert u1 / o1 == pytest.approx(4.006, rel=1.0e-3)
+    assert u1 / o1 == pytest.approx(4.489556, rel=1.0e-3)
 
 
 def test_uv_optical_split_falls_between_the_two_pieces():
@@ -264,10 +272,10 @@ def _contexts(monkeypatch):
             (("photometry", photometry), ("spectrum", spectrum), ("joint", joint))}
 
 
-def test_all_three_modes_load_the_jaxqsofit_template(monkeypatch):
+def test_all_three_modes_load_the_tsuzuki_template(monkeypatch):
     reference = _default_templates()
     for name, (cfg, context) in _contexts(monkeypatch).items():
-        assert cfg.agn.feii_template.name == "jaxqsofit", name
+        assert cfg.agn.feii_template.name == "composite_with_full_Tsuzuki06_UV_2200_3500", name
         np.testing.assert_array_equal(context.templates.feii_wave, reference.feii_wave)
         np.testing.assert_array_equal(context.templates.feii_lumin, reference.feii_lumin)
         expected = np.interp(context.rest_wave, reference.feii_wave, reference.feii_lumin, left=0.0, right=0.0)
@@ -309,15 +317,16 @@ def test_joint_spectral_and_native_feii_use_the_same_template(monkeypatch):
         np.testing.assert_array_equal(feii_flux, context.templates.feii_lumin)
 
 
-def test_removed_template_name_raises_a_clear_error(monkeypatch):
+@pytest.mark.parametrize("removed", ["BruhweilerVerner08", "jaxqsofit"])
+def test_removed_template_name_raises_a_clear_error(monkeypatch, removed):
     _patch_ssp(monkeypatch)
     _TEMPLATE_CACHE.clear()
     cfg = _cfg(fit_host=False, n_wave=256)
-    cfg.agn.feii_template = FeIITemplate(name="BruhweilerVerner08")
-    with pytest.raises(ValueError, match="BruhweilerVerner08.*removed.*jaxqsofit"):
+    cfg.agn.feii_template = FeIITemplate(name=removed)
+    with pytest.raises(ValueError, match=f"{removed}.*removed.*Tsuzuki"):
         build_model_context(cfg)
-    with pytest.raises(ValueError, match="BruhweilerVerner08.*removed.*jaxqsofit"):
-        AGNConfig(feii_template=FeIITemplate(name="BruhweilerVerner08")).validate()
+    with pytest.raises(ValueError, match=f"{removed}.*removed.*Tsuzuki"):
+        AGNConfig(feii_template=FeIITemplate(name=removed)).validate()
 
 
 def test_unknown_template_name_still_raises(monkeypatch):
@@ -431,3 +440,24 @@ def test_gpl_license_text_and_notice_ship_with_the_vendored_feii_files():
     section = notice[notice.index("## Fe II template (PyQSOFit / jaxqsofit)"):]
     for text in ("fe_uv.txt", "fe_optical.txt", "GPL-3.0", "[GPL-3.0.txt](GPL-3.0.txt)", "5.3.4"):
         assert text in section, text
+
+
+def test_tsuzuki_cache_verifies_download_and_cached_bytes(monkeypatch, tmp_path):
+    from io import BytesIO
+    from jaxsedfit.context import tsuzuki
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    payload = tmp_path.name.encode()
+    monkeypatch.setattr(tsuzuki, "UV_SHA256", sha256(payload).hexdigest())
+    monkeypatch.setattr(tsuzuki, "urlopen", lambda *a, **kw: BytesIO(b"invalid"))
+    with pytest.raises(ValueError, match="SHA-256"):
+        tsuzuki.uv_table()
+    path = tmp_path / "jaxsedfit" / "uvtemp.tab"
+    assert not path.exists()
+    monkeypatch.setattr(tsuzuki, "urlopen", lambda *a, **kw: BytesIO(payload))
+    assert tsuzuki.uv_table() == payload
+    monkeypatch.setattr(tsuzuki, "urlopen", lambda *a, **kw: pytest.fail("unexpected network"))
+    assert tsuzuki.uv_table() == payload
+    path.write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="SHA-256"):
+        tsuzuki.uv_table()

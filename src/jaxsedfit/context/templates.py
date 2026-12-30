@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from io import BytesIO
 from typing import Any
 
 import numpy as np
@@ -168,37 +169,13 @@ def _load_templates(cfg: FitConfig) -> LoadedTemplates:
 
 
 def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
-    """Load the built-in Fe II template: the jaxqsofit UV + optical composite.
+    """Build the default Fe II composite with full Tsuzuki UV coverage.
 
-    ``fe_uv.txt`` (Vestergaard & Wilkes 2001 below 2200 A, Salviander et al.
-    2007 at 2200-3090 A, Tsuzuki et al. 2006 at 3090-3500 A) and
-    ``fe_optical.txt`` (Boroson & Green 1992) are unchanged copies of the
-    jaxqsofit / PyQSOFit files: log10 rest wavelength [A] and f_lambda
-    [erg/s/cm2/A], both I Zw 1 Fe II spectra. As in jaxqsofit, negative values
-    are clipped and the optical piece is kept at 3686-7484 A (air); its air
-    wavelengths are then converted to vacuum, about +84 km/s. Unlike
-    jaxqsofit, which rescales each piece to its own 99th percentile, the two
-    pieces keep their native relative flux scale: the mean f_lambda over
-    2200-3090 A is 2.21 times the mean over 4434-4684 A, and the integrated
-    Fe II flux ratio in the Tsuzuki et al. (2006) bands, U1 (2200-2660 A) over
-    O1 (4400-4700 A), is 4.0 (Tsuzuki et al. measure 1.6 for I Zw 1 without
-    and 3.0 with an intrinsic-extinction correction). The two pieces are
-    joined on one grid (UV pixels, pixels at the UV spacing across the
-    3500-3686 A gap, optical pixels). The files have no Fe II in that gap;
-    there the template is a straight line in f_lambda from the last UV pixel
-    to the first optical pixel. The UV/optical split at
-    FEII_UV_OPTICAL_SPLIT_A (3600 A) falls in the gap. Both pieces are then
-    multiplied by one common factor so the template's mean over
-    FEII_OPTICAL_BAND_A is FEII_OPTICAL_BAND_MEAN, so the amplitude keeps its
-    optical meaning.
-
-    Returns
-    -------
-    tuple of numpy.ndarray
-        Rest-frame wavelength [A] (increasing) and the relative f_lambda
-        template.
+    Use the PyQSOFit grid, Vestergaard & Wilkes below 2200 A, and the
+    Boroson & Green optical spectrum converted to vacuum. Preserve the
+    original bridge across the gap and the shared optical normalization.
     """
-    cache_key = "feii::jaxqsofit"
+    cache_key = "feii::tsuzuki"
     cached = _VENDORED_FEII_CACHE.get(cache_key)
     if cached is not None:
         return cached[0].copy(), cached[1].copy()
@@ -224,6 +201,13 @@ def _load_vendored_feii_template() -> tuple[np.ndarray, np.ndarray]:
     # f_lambda from the last UV pixel to the first optical pixel: no features
     # are invented and the template stays continuous.
     gap_flux = np.interp(gap_wave, [uv_wave[-1], op_wave[0]], [uv_flux[-1], op_flux[0]])
+    # The production composite replaces only the UV samples after the bridge
+    # is built. The bridge uses the rounded PyQSOFit endpoint.
+    from ..context.tsuzuki import uv_table
+
+    ts_wave, ts_flux = np.loadtxt(BytesIO(uv_table()), unpack=True)
+    replace_uv = (uv_wave >= 2200.0) & (uv_wave <= 3500.0)
+    uv_flux[replace_uv] = np.interp(uv_wave[replace_uv], ts_wave, ts_flux)
     flux = np.concatenate([uv_flux, gap_flux, op_flux])
     lo, hi = FEII_OPTICAL_BAND_A
     band = np.union1d(wave[(wave > lo) & (wave < hi)], [lo, hi])

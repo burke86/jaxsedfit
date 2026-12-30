@@ -64,7 +64,7 @@ FWHM_TO_SIGMA = 1.0 / (2.0 * np.sqrt(2.0 * np.log(2.0)))
 BALMER_VEL_KMS_DEFAULT = 3000.0 * FWHM_TO_SIGMA
 BALMER_VEL_KMS_MAX = FE_FWHM_KMS_MAX * FWHM_TO_SIGMA
 # Rest wavelength [Angstrom] that splits a single combined Fe II template into a
-# UV piece and an optical piece. The built-in jaxqsofit template has no
+# UV piece and an optical piece. The default Fe II template has no
 # measured Fe II between its UV piece (ending at 3500 Angstrom) and its optical
 # piece (starting at 3686 Angstrom); that gap holds a linear bridge between the
 # two, so a split at 3600 Angstrom separates the pieces without cutting

@@ -199,8 +199,8 @@ class FilterSet:
     curves: Sequence[FilterCurve] = field(default_factory=list)
 
 
-FEII_TEMPLATE_NAME = "jaxqsofit"
-_REMOVED_FEII_TEMPLATE_NAMES = ("BruhweilerVerner08",)
+FEII_TEMPLATE_NAME = "composite_with_full_Tsuzuki06_UV_2200_3500"
+_REMOVED_FEII_TEMPLATE_NAMES = ("BruhweilerVerner08", "jaxqsofit")
 
 
 def _check_feii_template_name(name: str) -> None:
@@ -214,7 +214,7 @@ def _check_feii_template_name(name: str) -> None:
     if str(name) in _REMOVED_FEII_TEMPLATE_NAMES:
         raise ValueError(
             f"The Fe II template {name!r} was removed. The only built-in Fe II template is now "
-            f"{FEII_TEMPLATE_NAME!r} (the jaxqsofit UV + optical composite); drop "
+            f"{FEII_TEMPLATE_NAME!r} (the full Tsuzuki UV composite); drop "
             "agn.feii_template.name to use it, or pass inline agn.feii_template wave/lumin arrays. "
             "Results saved with the old template need an earlier jaxsedfit release."
         )
@@ -229,11 +229,11 @@ def _check_feii_template_name(name: str) -> None:
 class FeIITemplate:
     """Fe II template configuration or inline template data.
 
-    Without inline arrays, ``name`` must be ``"jaxqsofit"``: the jaxqsofit
-    (PyQSOFit) composite of the Vestergaard & Wilkes (2001), Salviander et
-    al. (2007) and Tsuzuki et al. (2006) UV template and the Boroson & Green
-    (1992) optical template. With inline ``wave``/``lumin`` arrays ``name`` is
-    only a label. ``wavelength_unit`` is required for inline ``wave`` values.
+    The default combines Vestergaard & Wilkes (2001) below 2200 A, Tsuzuki
+    et al. (2006) from 2200 to 3500 A and Boroson & Green (1992) in the
+    optical. Without inline arrays, use FEII_TEMPLATE_NAME. With inline
+    ``wave``/``lumin`` arrays ``name`` is only a label.
+    ``wavelength_unit`` is required for inline ``wave`` values.
     Supported values are ``angstrom``, ``nm``, and ``micron`` (plus common
     aliases).
     """
