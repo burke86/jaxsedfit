@@ -7,6 +7,7 @@ from dataclasses import replace
 import jax
 import jax.numpy as jnp
 
+from ..context.bandpasses import _LINE_KERNEL_RADIUS, _rounded_filter_knot, _uniform_line_transmission
 from ..context.build import ModelContext
 from ..context.igm import _build_fixed_igm_jax as _igm_transmission
 from .constants import C_KMS
@@ -225,19 +226,42 @@ def _igm_transmission_at_redshift(context: ModelContext, redshift):
 
 
 def _packed_filter_transmission(curves, obs_wave):
-    """Return every packed filter's transmission at ``obs_wave``, shape (n_filters,) + obs_wave.shape."""
+    """Convolve each zero-extended linear passband with a unit-area triangle.
+
+    The half-width is 1/8 of a sample interval. Only the nearest knot can
+    contribute a corner, so the convolution is analytic with three gathers.
+    It preserves area and bounds, agrees with linear interpolation outside
+    the rounded corners, and is C1 even at nonzero passband endpoints.
+    """
     obs_wave = jnp.asarray(obs_wave, dtype=jnp.float64)
-    if curves.uniform_transmission is None:
-        return jax.vmap(lambda w, t: jnp.interp(obs_wave, w, t, left=0.0, right=0.0))(curves.wave, curves.transmission)
-    n_grid = curves.uniform_transmission.shape[1]
-    pos = (obs_wave.reshape(-1)[None, :] - curves.uniform_wave0[:, None]) / curves.uniform_dwave[:, None]
-    idx = jnp.clip(jnp.floor(pos).astype(jnp.int32), 0, n_grid - 2)
-    frac = pos - idx
-    lo = jnp.take_along_axis(curves.uniform_transmission, idx, axis=1)
-    hi = jnp.take_along_axis(curves.uniform_transmission, idx + 1, axis=1)
-    inside = (pos >= 0.0) & (pos <= curves.uniform_last_index[:, None])
-    trans = jnp.where(inside, lo + (hi - lo) * frac, 0.0)
-    return trans.reshape((-1,) + obs_wave.shape)
+    x = obs_wave.reshape(1, -1)
+    if curves.wave.shape[0] == 0:
+        return jnp.zeros((0,) + obs_wave.shape, dtype=obs_wave.dtype)
+
+    if curves.uniform_transmission is not None:
+        return _uniform_line_transmission(
+            obs_wave, curves.uniform_wave0, curves.uniform_dwave,
+            curves.uniform_last_index, curves.uniform_transmission, xp=jnp,
+        )
+
+    # Native grids may be irregular and padded. Keep a constant kernel
+    # width per filter so the integrated response is unchanged.
+    wave = curves.wave
+    table = curves.transmission
+    last = jnp.sum(curves.valid_mask, axis=1, keepdims=True, dtype=jnp.int32) - 1
+    valid = curves.valid_mask[:, 1:]
+    midpoints = jnp.where(valid, 0.5 * (wave[:, :-1] + wave[:, 1:]), jnp.inf)
+    idx = jnp.minimum(jax.vmap(lambda row: jnp.searchsorted(row, x[0]))(midpoints), last)
+    center = jnp.take_along_axis(wave, idx, axis=1)
+    delta = x - center
+    spacing = jnp.diff(wave)
+    steps = jnp.where(valid & (spacing > 0), spacing, jnp.inf)
+    half_width = _LINE_KERNEL_RADIUS * jnp.min(steps, axis=1, keepdims=True, initial=jnp.inf)
+    left_step = jnp.where(idx > 0, center - jnp.take_along_axis(wave, jnp.maximum(idx - 1, 0), axis=1), 1.0)
+    right_step = jnp.where(idx < last, jnp.take_along_axis(wave, jnp.minimum(idx + 1, last), axis=1) - center, 1.0)
+
+    trans = _rounded_filter_knot(table, idx, last, delta, half_width, left_step, right_step, xp=jnp)
+    return trans.reshape((table.shape[0],) + obs_wave.shape)
 
 
 def _project_local_grid_filters(context: ModelContext, obs_line_wave, flux_lambda):
@@ -432,36 +456,43 @@ def _local_integrated_line_obs_sed(
     return jnp.ravel(obs_plot), jnp.ravel(flux_plot)
 
 
-def _interp_fixed_local_line_terms(width_kms, cache):
-    """Interpolate cached fixed-z local line projection terms in log width.
+def _interpolate_width_cache(width_kms, grid, *tables):
+    """Shape-preserving cubic Hermite interpolation on the uniform log-width grid.
 
-    Parameters
-    ----------
-    width_kms : float or jax.Array
-        Line FWHM in km/s shared by all lines.
-    cache : FixedLocalLineProjectionCacheJax
-        Fixed-z local line terms tabulated over log width (AGN or nebular).
+    The harmonic mean of adjacent increments gives the knot tangent in
+    cell units. Repeated edge samples impose zero slopes at both ends,
+    matching the constant extension outside the cache.
     """
     log_width = jnp.log(jnp.maximum(jnp.asarray(width_kms, dtype=jnp.float64), 1.0e-12))
-    grid = cache.log_width_grid
-    idx_hi = jnp.searchsorted(grid, log_width, side="right")
-    idx_hi = jnp.clip(idx_hi, 1, grid.shape[0] - 1)
-    idx_lo = idx_hi - 1
-    w = jnp.clip((log_width - grid[idx_lo]) / jnp.maximum(grid[idx_hi] - grid[idx_lo], 1.0e-30), 0.0, 1.0)
-    profile_norm = cache.profile_norm[idx_lo] * (1.0 - w) + cache.profile_norm[idx_hi] * w
-    attenuation_curve = cache.attenuation_curve[idx_lo] * (1.0 - w) + cache.attenuation_curve[idx_hi] * w
-    projection_weight = cache.projection_weight[idx_lo] * (1.0 - w) + cache.projection_weight[idx_hi] * w
-    return profile_norm, attenuation_curve, projection_weight
+    hi = jnp.clip(jnp.searchsorted(grid, log_width, side="right"), 1, grid.shape[0] - 1)
+    lo = hi - 1
+    t = jnp.clip((log_width - grid[lo]) / jnp.maximum(grid[hi] - grid[lo], 1.0e-30), 0.0, 1.0)
+    u = 1.0 - t
+
+    def tangent(a, b):
+        same = ((a > 0.0) & (b > 0.0)) | ((a < 0.0) & (b < 0.0))
+        return jnp.where(same, 2.0 * a * (b / jnp.where(same, a + b, 1.0)), 0.0)
+
+    def interpolate(table):
+        left, right = table[lo], table[hi]
+        delta = right - left
+        m0 = tangent(left - table[jnp.maximum(lo - 1, 0)], delta)
+        m1 = tangent(delta, table[jnp.minimum(hi + 1, grid.shape[0] - 1)] - right)
+        return u * u * ((1.0 + 2.0 * t) * left + t * m0) + t * t * ((1.0 + 2.0 * u) * right - u * m1)
+
+    return tuple(interpolate(table) for table in tables)
+
+
+def _interp_fixed_local_line_terms(width_kms, cache):
+    """Interpolate the AGN or nebular cache at the sampled FWHM in km/s."""
+    return _interpolate_width_cache(
+        width_kms, cache.log_width_grid, cache.profile_norm, cache.attenuation_curve, cache.projection_weight,
+    )
 
 
 def _interp_fixed_local_line_rest_wave(width_kms, cache):
-    """Interpolate the cached local line rest wavelengths in log width (same weights as the terms)."""
-    log_width = jnp.log(jnp.maximum(jnp.asarray(width_kms, dtype=jnp.float64), 1.0e-12))
-    grid = cache.log_width_grid
-    idx_hi = jnp.clip(jnp.searchsorted(grid, log_width, side="right"), 1, grid.shape[0] - 1)
-    idx_lo = idx_hi - 1
-    w = jnp.clip((log_width - grid[idx_lo]) / jnp.maximum(grid[idx_hi] - grid[idx_lo], 1.0e-30), 0.0, 1.0)
-    return cache.rest_line_wave[idx_lo] * (1.0 - w) + cache.rest_line_wave[idx_hi] * w
+    """Interpolate rest wavelengths using the same rule as the other cache terms."""
+    return _interpolate_width_cache(width_kms, cache.log_width_grid, cache.rest_line_wave)[0]
 
 
 def _project_fixed_cached_local_line_filters(context: ModelContext, line_lumin, width_kms, ebv_total):
