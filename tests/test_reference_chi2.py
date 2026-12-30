@@ -387,3 +387,26 @@ def test_agn_floor_with_no_fitted_agn_noise(_fake_ssp):
     variance = np.square(cfg.photometry.errors) + (0.10 * pred)**2 + (0.15 * agn)**2
     expected = np.sum(np.square(np.asarray(cfg.photometry.fluxes) - pred) / variance)
     assert _v(tr, "sed_chi2") == pytest.approx(expected, rel=1e-10)
+
+
+def test_fit_and_reference_share_photometric_inputs(_fake_ssp, monkeypatch):
+    from jaxsedfit.model import sed
+
+    context = build_model_context(_agn_scale_cfg(fit_host=False))
+    latents = _agn_latents(context)
+    calls = []
+    original = sed.photometric_loglike
+
+    def record(**kw):
+        calls.append(kw)
+        return original(**kw)
+
+    monkeypatch.setattr(sed, "photometric_loglike", record)
+    _trace(context, latents)
+    fit, reference = calls
+    assert not fit.get("return_diagnostics", False)
+    assert reference["return_diagnostics"]
+    widths = {"systematics_width", "agn_systematics_width", "return_diagnostics"}
+    assert fit.keys() - widths == reference.keys() - widths
+    for key in fit.keys() - widths:
+        np.testing.assert_array_equal(fit[key], reference[key], err_msg=key)

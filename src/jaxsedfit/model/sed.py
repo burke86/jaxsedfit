@@ -1936,14 +1936,13 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
-    logl = photometric_loglike(
+    # Keep the same bands, errors and component fluxes in both evaluations.
+    photometry_inputs = dict(
         pred_fluxes=pred_fluxes,
         obs_fluxes=obs_fluxes,
         obs_errors=obs_errors,
         upper_limits=upper_limits,
         data_mask=data_mask,
-        systematics_width=systematics_width,
-        agn_systematics_width=agn_systematics_width,
         likelihood_family=cfg.likelihood.likelihood_family,
         student_t_df=cfg.likelihood.student_t_df,
         agn_component=agn_fluxes,
@@ -1959,33 +1958,18 @@ def evaluate_photometric_state(
         nebular_line_component=local_nebular_line_fluxes,
         local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
     )
-    # Reference (fixed-definition) photometric chi-square: the same variance
-    # model with the fitted systematic and AGN-mismatch widths replaced by
-    # fixed reference floors; diagnostics only.
+    logl = photometric_loglike(
+        **photometry_inputs,
+        systematics_width=systematics_width,
+        agn_systematics_width=agn_systematics_width,
+    )
+    # Only the widths change for the fixed reference diagnostic.
     _, sed_chi2_diagnostics = photometric_loglike(
-        pred_fluxes=pred_fluxes,
-        obs_fluxes=obs_fluxes,
-        obs_errors=obs_errors,
-        upper_limits=upper_limits,
-        data_mask=data_mask,
+        **photometry_inputs,
         systematics_width=jnp.asarray(float(cfg.likelihood.reference_photometry_floor), dtype=jnp.float64),
         agn_systematics_width=jnp.asarray(
             float(cfg.likelihood.reference_agn_floor) if fit_agn else 0.0, dtype=jnp.float64
         ),
-        likelihood_family=cfg.likelihood.likelihood_family,
-        student_t_df=cfg.likelihood.student_t_df,
-        agn_component=agn_fluxes,
-        variability_component=variability_component,
-        agn_bol_lum_w=agn_bol_luminosity,
-        agn_nev=cfg.likelihood.agn_nev,
-        variability_uncertainty=cfg.likelihood.variability_uncertainty,
-        attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
-        transmitted_fraction=trans_fluxes,
-        lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
-        filter_wavelength=filter_wavelength,
-        redshift=redshift,
-        nebular_line_component=local_nebular_line_fluxes,
-        local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
         return_diagnostics=True,
     )
     sed_chi2 = sed_chi2_diagnostics["chi2"]
