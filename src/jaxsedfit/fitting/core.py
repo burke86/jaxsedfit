@@ -2760,12 +2760,6 @@ class JAXSEDFit:
                     if "s_mean" in sites:
                         raise ValueError("Posterior contains two mean-flux width sites.")
                     sites["s_mean"] = sites.pop("s_sdss")
-            # Historical bundles may carry superseded model choices. Preserve
-            # saved samples and predictions; regeneration follows the current law.
-            psf = config.get("galaxy", {}).pop("psf_host_response", None)
-            lines = config.get("agn", {}).pop("narrow_line_spatial", None)
-            if aperture_model is None and psf == "gaussian_fit" and lines == "point_like":
-                aperture_model = cls._APERTURE_MODEL
             if aperture_model != cls._APERTURE_MODEL:
                 warnings.warn(
                     "This posterior predates the current Gaussian PSF and compact narrow-line "
@@ -2778,7 +2772,7 @@ class JAXSEDFit:
         fitter = cls(config)
         samples = payload.get("samples")
         fitter.samples = None if samples is None else {k: np.asarray(v) for k, v in samples.items()}
-        fitter._posterior_aperture_model = aperture_model or "legacy_or_unspecified"
+        fitter._posterior_aperture_model = aperture_model or "unknown"
         predictive = payload.get("predictive")
         fitter.predictive = None if predictive is None else {k: np.asarray(v) for k, v in predictive.items()}
         fitter.nuts_result = payload.get("nuts_diagnostics")

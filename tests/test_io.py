@@ -535,20 +535,13 @@ def test_marked_w1_archive_without_width(monkeypatch, tmp_path, legacy):
             loaded.predict(max_draws=1)
 
 
-@pytest.mark.parametrize("legacy_fields", [False, True])
-def test_archived_aperture_options_are_consumed_at_load(monkeypatch, tmp_path, legacy_fields):
+def test_unmarked_aperture_is_never_relabelled_as_current(monkeypatch, tmp_path):
     monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
     fitter = JAXSEDFit(_minimal_config())
     fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
     path = fitter.save(tmp_path)
     with h5py.File(path, "r+") as h5f:
         del h5f.attrs["aperture_model"]
-        config = fitter._read_hdf5_node(h5f, "config")
-        if legacy_fields:
-            config["galaxy"]["psf_host_response"] = "circular"
-            config["agn"]["narrow_line_spatial"] = "extended"
-        del h5f["config"]
-        fitter._write_hdf5_node(h5f, "config", config)
     with pytest.warns(UserWarning, match="predates the current Gaussian PSF"):
         restored = JAXSEDFit.load(path)
     np.testing.assert_array_equal(restored.samples["log_stellar_mass"], fitter.samples["log_stellar_mass"])
@@ -556,6 +549,6 @@ def test_archived_aperture_options_are_consumed_at_load(monkeypatch, tmp_path, l
     assert not hasattr(restored.config.agn, "narrow_line_spatial")
     resaved = restored.save(tmp_path / "resaved")
     with h5py.File(resaved, "r") as h5f:
-        assert h5f.attrs["aperture_model"] == "legacy_or_unspecified"
+        assert h5f.attrs["aperture_model"] == "unknown"
     with pytest.warns(UserWarning, match="predates the current Gaussian PSF"):
         JAXSEDFit.load(resaved)
