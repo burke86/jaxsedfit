@@ -503,6 +503,9 @@ def test_default_torus_and_agn_feature_priors(monkeypatch):
         np.testing.assert_allclose(np.asarray(prior.high), high)
 
     hot_lam = tr["hot_lam"]["fn"]
+    np.testing.assert_allclose(hot_lam.support.lower_bound, 1.4)
+    np.testing.assert_allclose(hot_lam.support.upper_bound, 5.5)
+    assert np.all(np.isneginf(hot_lam.log_prob(np.array([1.39, 5.51]))))
     log_peak = np.log(2.0)
     # The physical prior includes the exp-transform Jacobian.
     for log_value, expected_drop in ((log_peak, 0.0), (log_peak - 0.30, 2.0), (log_peak + 0.70, 2.0)):

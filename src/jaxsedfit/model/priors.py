@@ -10,7 +10,7 @@ import numpyro
 import numpyro.distributions as dist
 
 from ..context.build import ModelContext
-from ..spectral.reparameterization import SplitNormal
+from ..spectral.reparameterization import SplitNormal, TruncatedSplitNormal
 from .utils import _np_to_jnp
 
 
@@ -42,6 +42,10 @@ def _prior_distribution(prior_config: dict[str, Any], key: str, default_distribu
         loc = jnp.asarray(cfg.get("loc", 0.0), dtype=jnp.float64)
         scale = jnp.maximum(jnp.asarray(cfg.get("scale", 1.0), dtype=jnp.float64), 1.0e-6)
         return dist.Normal(loc, scale)
+    if family == "truncatedsplitnormal":
+        return TruncatedSplitNormal(
+            cfg["loc"], cfg["scale_low"], cfg["scale_high"], low=cfg["low"], high=cfg["high"]
+        )
     if family == "splitnormal":
         return SplitNormal(cfg.get("loc", 0.0), cfg.get("scale_low", 1.0), cfg.get("scale_high", 1.0))
     if family in {"truncatednormal", "truncated_normal", "truncnormal", "truncnorm"}:

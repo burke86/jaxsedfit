@@ -144,9 +144,10 @@ feature:
    * - ``cool_lam``, ``cool_width``
      - Peak wavelength (10–30 µm) and width in dex (0.2–0.65) of the cool bump
    * - ``hot_lam``, ``hot_width``
-     - Peak wavelength in µm, with a split-normal prior on its natural log
-       centered at ln(2), standard deviations 0.15 below and 0.35 above.
-       Width in dex (0.2–0.65). The physical wavelength remains positive.
+     - The peak wavelength is restricted to 1.4–5.5 µm. Its natural logarithm
+       in µm follows a truncated split normal with mode ln(2) and scales
+       0.15 below the mode and 0.35 above. The bump width has a uniform
+       prior from 0.2 to 0.65 dex.
        Override either ``hot_lam`` or ``log_hot_lam`` in the AGN prior configuration.
    * - ``hot_fcov`` (:math:`h`)
      - Hot-to-cool amplitude ratio, before the common normalization (log-uniform

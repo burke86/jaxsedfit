@@ -8,6 +8,7 @@ import numpyro
 import numpyro.distributions as dist
 from jax.scipy.special import ndtr, ndtri
 from numpyro.infer.reparam import Reparam
+from numpyro.util import not_jax_tracer
 
 
 NORMAL_LOGNORMAL_STANDARDIZATION = (
@@ -79,6 +80,50 @@ class SplitNormal(dist.Distribution):
         x = value - self.loc
         scale = jnp.where(x < 0.0, self.scale_low, self.scale_high)
         return -0.5 * (x / scale) ** 2 - jnp.log(0.5 * (self.scale_low + self.scale_high)) - 0.5 * jnp.log(2.0 * jnp.pi)
+
+
+class TruncatedSplitNormal(dist.Distribution):
+    """Split normal truncated to an interval containing the mode.
+
+    Each half contributes its scale times the retained standard normal mass.
+    This keeps the density continuous at the mode after truncation.
+    """
+
+    arg_constraints = {
+        **SplitNormal.arg_constraints,
+        "low": dist.constraints.real,
+        "high": dist.constraints.real,
+    }
+
+    def __init__(self, loc, scale_low, scale_high, *, low, high, validate_args=None):
+        params = [jnp.asarray(x, dtype=float) for x in (loc, scale_low, scale_high, low, high)]
+        self.loc, self.scale_low, self.scale_high, self.low, self.high = dist.util.promote_shapes(*params)
+        valid = (self.low <= self.loc) & (self.loc <= self.high) & (self.low < self.high)
+        if not_jax_tracer(valid) and not jnp.all(valid):
+            raise ValueError("TruncatedSplitNormal requires low <= loc <= high and low < high")
+        super().__init__(batch_shape=jnp.broadcast_shapes(*(x.shape for x in params)), validate_args=validate_args)
+
+    @property
+    def support(self):
+        return dist.constraints.interval(self.low, self.high)
+
+    def _masses(self):
+        left = self.scale_low * (ndtr((self.loc - self.low) / self.scale_low) - 0.5)
+        right = self.scale_high * (ndtr((self.high - self.loc) / self.scale_high) - 0.5)
+        return left, right
+
+    def sample(self, key, sample_shape=()):
+        left, right = self._masses()
+        offset = random.uniform(key, sample_shape + self.batch_shape) * (left + right) - left
+        scale = jnp.where(offset < 0, self.scale_low, self.scale_high)
+        value = self.loc + scale * ndtri(0.5 + offset / scale)
+        return jnp.clip(value, self.low, self.high)
+
+    def log_prob(self, value):
+        left, right = self._masses()
+        scale = jnp.where(value < self.loc, self.scale_low, self.scale_high)
+        log_norm = jnp.log(left + right) + 0.5 * jnp.log(2.0 * jnp.pi)
+        return jnp.where(self.support(value), -0.5 * ((value - self.loc) / scale) ** 2 - log_norm, -jnp.inf)
 
 
 def _is_two_sided_truncated_normal(fn) -> bool:

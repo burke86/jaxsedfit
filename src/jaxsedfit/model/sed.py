@@ -9,7 +9,7 @@ import numpyro
 import numpyro.distributions as dist
 
 from ..context.build import ModelContext
-from ..spectral.reparameterization import SplitNormal, TruncatedLogNormal
+from ..spectral.reparameterization import TruncatedLogNormal, TruncatedSplitNormal
 from ..spectral.results import SpectralSites
 from .agn import (
     _balmer_continuum_jax,
@@ -432,13 +432,15 @@ def evaluate_photometric_state(
                 dist.transforms.ExpTransform().inv,
             ),
         )
-        hot_lam_log_prior = SplitNormal(jnp.log(2.0), 0.15, 0.35)
+        hot_lam_log_prior = TruncatedSplitNormal(
+            jnp.log(2.0), 0.15, 0.35, low=jnp.log(1.4), high=jnp.log(5.5)
+        )
         hot_lam = _sample_positive_distribution(
             prior_config,
             value_key="hot_lam",
             log_key="log_hot_lam",
             default_value_distribution=dist.TransformedDistribution(
-                hot_lam_log_prior, dist.transforms.ExpTransform()
+                hot_lam_log_prior, dist.transforms.ExpTransform(domain=hot_lam_log_prior.support)
             ),
             default_log_distribution=hot_lam_log_prior,
         )

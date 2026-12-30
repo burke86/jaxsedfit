@@ -7,7 +7,7 @@ import pytest
 
 from jaxsedfit.config import AGNPriorConfig, PriorConfig, serialize_config, _mapping_to_numpyro_distribution
 from jaxsedfit.model.priors import _prior_distribution
-from jaxsedfit.spectral.reparameterization import SplitNormal
+from jaxsedfit.spectral.reparameterization import SplitNormal, TruncatedSplitNormal
 
 jax.config.update("jax_enable_x64", True)
 PRIOR = (-2.33, 0.15, 0.30)
@@ -41,3 +41,44 @@ def test_saved_mapping_restores_the_same_prior():
     for prior in (_mapping_to_numpyro_distribution(saved), _prior_distribution({"pl_slope": saved}, "pl_slope", dist.Normal())):
         assert isinstance(prior, SplitNormal)
         assert [float(prior.loc), float(prior.scale_low), float(prior.scale_high)] == list(PRIOR)
+
+
+def test_bounded_density_transform_and_draws():
+    from numpyro.distributions.transforms import biject_to
+    from scipy.special import ndtr
+
+    low, loc, high = np.log([1.4, 2.0, 5.5])
+    prior = TruncatedSplitNormal(loc, 0.15, 0.35, low=low, high=high)
+    x = np.linspace(low, high, 200001)
+    assert np.trapezoid(np.exp(np.asarray(prior.log_prob(x))), x) == pytest.approx(1.0, abs=1e-10)
+    assert np.all(np.isneginf(prior.log_prob(np.array([low - 1e-6, high + 1e-6]))))
+    assert jax.grad(prior.log_prob)(loc) == 0.0
+    transform = biject_to(prior.support)
+
+    def density(u):
+        return prior.log_prob(transform(u)) + transform.log_abs_det_jacobian(u, transform(u))
+
+    for u in (-2.0, 0.3, 1.5):
+        fd = (density(u + 1e-5) - density(u - 1e-5)) / 2e-5
+        assert jax.grad(density)(u) == pytest.approx(float(fd), abs=1e-7)
+
+    draws = np.asarray(prior.sample(jax.random.PRNGKey(7), (200000,)))
+    assert low <= draws.min() < draws.max() <= high
+    left = 0.15 * (0.5 - ndtr((low - loc) / 0.15))
+    right = 0.35 * (ndtr((high - loc) / 0.35) - 0.5)
+    for point in (loc - 0.15, loc, loc + 0.35):
+        scale = 0.15 if point < loc else 0.35
+        expected = (left + scale * (ndtr((point - loc) / scale) - 0.5)) / (left + right)
+        assert np.mean(draws < point) == pytest.approx(expected, abs=0.005)
+
+    saved = serialize_config(PriorConfig(agn=AGNPriorConfig(log_hot_lam=prior)))["agn"]["log_hot_lam"]
+    for restored in (_mapping_to_numpyro_distribution(saved),
+                     _prior_distribution({"log_hot_lam": saved}, "log_hot_lam", dist.Normal())):
+        assert isinstance(restored, TruncatedSplitNormal)
+        np.testing.assert_allclose(restored.log_prob(x), prior.log_prob(x))
+
+
+@pytest.mark.parametrize("low, high", [(0.0, 0.0), (0.1, 1.0), (-1.0, -0.1)])
+def test_truncated_split_normal_requires_interval_containing_mode(low, high):
+    with pytest.raises(ValueError, match="low <= loc <= high"):
+        TruncatedSplitNormal(0.0, 0.15, 0.35, low=low, high=high)
