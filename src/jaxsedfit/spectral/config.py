@@ -144,7 +144,7 @@ class ContinuumConfig:
 
     fit_power_law: bool = True
     fit_feii: bool = True
-    fit_balmer_continuum: bool = False
+    fit_balmer_continuum: bool = True
     fit_polynomial_tilt: bool = True
     fit_reddening: bool = True
     polynomial_order: int = 2
