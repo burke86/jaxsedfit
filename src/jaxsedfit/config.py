@@ -17,7 +17,7 @@ import numpy as np
 import numpyro.distributions as dist
 
 from .spectral.contract import SpectrumConfig
-from .spectral.reparameterization import SplitNormal, TruncatedLogNormal, TruncatedSplitNormal
+from .spectral.reparameterization import TruncatedLogNormal, TruncatedSplitNormal
 
 
 @dataclass
@@ -723,16 +723,15 @@ def _numpyro_distribution_to_mapping(value: Any) -> dict[str, Any] | None:
         Candidate NumPyro distribution instance. Unsupported non-distribution
         objects return ``None``.
     """
-    if isinstance(value, (SplitNormal, TruncatedSplitNormal)):
-        result = {
+    if isinstance(value, TruncatedSplitNormal):
+        return {
             "dist": type(value).__name__,
             "loc": _scalar_or_list(value.loc),
             "scale_low": _scalar_or_list(value.scale_low),
             "scale_high": _scalar_or_list(value.scale_high),
+            "low": _scalar_or_list(value.low),
+            "high": _scalar_or_list(value.high),
         }
-        if isinstance(value, TruncatedSplitNormal):
-            result.update(low=_scalar_or_list(value.low), high=_scalar_or_list(value.high))
-        return result
     if isinstance(value, TruncatedLogNormal):
         return {
             "dist": "TruncatedLogNormal",
@@ -820,8 +819,6 @@ def _mapping_to_numpyro_distribution(value: Mapping[str, Any]) -> dist.Distribut
         return TruncatedSplitNormal(
             value["loc"], value["scale_low"], value["scale_high"], low=value["low"], high=value["high"]
         )
-    if family == "splitnormal":
-        return SplitNormal(value.get("loc", 0.0), value.get("scale_low", 1.0), value.get("scale_high", 1.0))
     if family == "truncatedlognormal":
         return TruncatedLogNormal(value.get("loc", 0.0), value.get("scale", 1.0), value.get("high", np.inf))
     if family in {"halfnormal", "half_normal"}:

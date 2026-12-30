@@ -47,41 +47,6 @@ class TruncatedLogNormal(dist.TransformedDistribution):
         return ndtr((jnp.log(self.high) - self.loc) / self.scale)
 
 
-class SplitNormal(dist.Distribution):
-    """Normal with its own width on each side of ``loc``, without limits.
-
-    The two halves meet at ``loc`` with the same density and zero slope, so the
-    log density and its gradient are continuous everywhere.
-    """
-
-    arg_constraints = {
-        "loc": dist.constraints.real,
-        "scale_low": dist.constraints.positive,
-        "scale_high": dist.constraints.positive,
-    }
-    support = dist.constraints.real
-    reparametrized_params = ["loc", "scale_low", "scale_high"]
-
-    def __init__(self, loc, scale_low, scale_high, *, validate_args=None):
-        self.loc, self.scale_low, self.scale_high = dist.util.promote_shapes(
-            jnp.asarray(loc, dtype=float), jnp.asarray(scale_low, dtype=float), jnp.asarray(scale_high, dtype=float)
-        )
-        batch_shape = jnp.broadcast_shapes(jnp.shape(self.loc), jnp.shape(self.scale_low), jnp.shape(self.scale_high))
-        super().__init__(batch_shape=batch_shape, validate_args=validate_args)
-
-    def sample(self, key, sample_shape=()):
-        side_key, size_key = random.split(key)
-        shape = sample_shape + self.batch_shape
-        low = random.uniform(side_key, shape) < self.scale_low / (self.scale_low + self.scale_high)
-        size = jnp.abs(random.normal(size_key, shape))
-        return self.loc + jnp.where(low, -self.scale_low * size, self.scale_high * size)
-
-    def log_prob(self, value):
-        x = value - self.loc
-        scale = jnp.where(x < 0.0, self.scale_low, self.scale_high)
-        return -0.5 * (x / scale) ** 2 - jnp.log(0.5 * (self.scale_low + self.scale_high)) - 0.5 * jnp.log(2.0 * jnp.pi)
-
-
 class TruncatedSplitNormal(dist.Distribution):
     """Split normal truncated to an interval containing the mode.
 
@@ -90,7 +55,9 @@ class TruncatedSplitNormal(dist.Distribution):
     """
 
     arg_constraints = {
-        **SplitNormal.arg_constraints,
+        "loc": dist.constraints.real,
+        "scale_low": dist.constraints.positive,
+        "scale_high": dist.constraints.positive,
         "low": dist.constraints.real,
         "high": dist.constraints.real,
     }

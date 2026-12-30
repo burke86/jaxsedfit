@@ -36,7 +36,7 @@ from jaxsedfit.model.photometry import (
 )
 from jaxsedfit.model.sed import evaluate_photometric_state, grahsp_photometric_model
 from jaxsedfit.context.build import build_model_context
-from jaxsedfit.spectral.reparameterization import SplitNormal
+from jaxsedfit.spectral.reparameterization import TruncatedSplitNormal
 
 
 def _patch_ssp(monkeypatch):
@@ -544,7 +544,7 @@ def test_hot_dust_explicit_prior_override(monkeypatch, log_override):
     data = _fixed_component_data()
     if log_override:
         cfg.prior_config.agn = AGNPriorConfig(
-            log_hot_lam=SplitNormal(np.log(3.0), 0.2, 0.4)
+            log_hot_lam=TruncatedSplitNormal(np.log(3.0), 0.2, 0.4, low=np.log(1.5), high=np.log(6.0))
         )
         data.pop("hot_lam")
         data["log_hot_lam"] = np.log(3.0)
@@ -557,7 +557,7 @@ def test_hot_dust_explicit_prior_override(monkeypatch, log_override):
     if log_override:
         assert tr["hot_lam"]["type"] == "deterministic"
         prior = tr["log_hot_lam"]["fn"]
-        assert isinstance(prior, SplitNormal)
+        assert isinstance(prior, TruncatedSplitNormal)
         assert float(prior.loc) == pytest.approx(np.log(3.0))
         assert float(prior.scale_low) == pytest.approx(0.2)
         assert float(prior.scale_high) == pytest.approx(0.4)
