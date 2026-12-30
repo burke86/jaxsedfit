@@ -154,10 +154,9 @@ def _sample_spectrum_agn_variability(
     """Sample the per-spectrum AGN variability state.
 
     The per-spectrum log amplitude is non-centered. A standard-Normal
-    ``spectrum_agn_variability_z`` is multiplied by the prior width, which by
-    default follows the Simm+2016 normalized excess variance at the current
-    AGN luminosity. The wavelength index and the responsivities are shared by
-    all spectra.
+    ``spectrum_agn_variability_z`` is multiplied by the prior width
+    (0.1 dex by default) converted to natural logs. The wavelength index
+    and the responsivities are shared by all spectra.
 
     Parameters
     ----------
