@@ -65,11 +65,6 @@ def _surviving_mass_fraction(surviving_frac_by_age, age_weights, host_weights):
 def _contract_ssp_basis(weights, basis, axes, scale=1.0):
     """Return scale * sum(weights * basis) over ``axes`` in float64.
 
-    jaxsedfit stores the SSP bases in float32, divided by their maximum, with a
-    float64 scale (see ``context.HostBasisJax``). Contracting in the basis dtype
-    halves the memory traffic of these contractions, the largest arrays read in
-    each model evaluation. A float64 basis is contracted in float64.
-
     Parameters
     ----------
     weights : jax.Array
@@ -81,9 +76,9 @@ def _contract_ssp_basis(weights, basis, axes, scale=1.0):
     scale : float or jax.Array
         ``HostBasisJax.rest_llambda_scale``.
     """
-    basis = jnp.asarray(basis)
-    contracted = jnp.tensordot(jnp.asarray(weights).astype(basis.dtype), basis, axes=axes)
-    return contracted.astype(jnp.float64) * jnp.asarray(scale, dtype=jnp.float64)
+    weights = jnp.asarray(weights, dtype=jnp.float64)
+    basis = jnp.asarray(basis, dtype=jnp.float64)
+    return jnp.tensordot(weights, basis, axes=axes) * jnp.asarray(scale, dtype=jnp.float64)
 
 
 def _young_age_indices(host_basis_jax, young_age_cut_myr):
