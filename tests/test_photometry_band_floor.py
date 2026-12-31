@@ -13,14 +13,17 @@ AGN = np.array([0.8, 1.5, 2.0])
 SW, AW, LBOL, CAP = 0.1, 0.15, 1.0e38, 0.1
 
 
-def _chi2(**kw):
-    _, d = photometric_loglike(
+def _evaluate(**kw):
+    return photometric_loglike(
         pred_fluxes=PRED, obs_fluxes=OBS, obs_errors=ERR, upper_limits=np.zeros(3, bool), data_mask=np.ones(3, bool),
         systematics_width=SW, likelihood_family="gaussian", student_t_df=5.0, agn_component=AGN, agn_bol_lum_w=LBOL,
         agn_nev=CAP, variability_uncertainty=True, attenuation_model_uncertainty=False, transmitted_fraction=np.ones(3),
         lyman_break_uncertainty=False, filter_wavelength=np.array([4000.0, 6000.0, 8000.0]), redshift=0.3,
         agn_systematics_width=AW, return_diagnostics=True, **kw)
-    return float(d["chi2"])
+
+
+def _chi2(**kw):
+    return float(_evaluate(**kw)[1]["chi2"])
 
 
 def _expected(total_w, agn_w, with_var):
@@ -35,18 +38,35 @@ def test_unrelated_filters_keep_their_noise():
     assert np.isclose(_chi2(filter_names=("g_other", "Y", "W1")), expected)
 
 
-def test_sdss_fixed_width_replaces_both_widths_and_epoch_variance():
+def test_sdss_fitted_width_replaces_both_widths_and_epoch_variance():
     for band in "ugriz":
         for index in range(3):
             names = ["W1", "W2", "W3"]
             names[index] = band + "_sdss"
             mask = np.arange(3) == index
-            expected = _expected(np.where(mask, 0.05, SW), np.where(mask, 0., AW), ~mask)
-            assert np.isclose(_chi2(filter_names=names), expected)
+            for width in (0.03, 0.05, 0.07):
+                expected = _expected(np.where(mask, width, SW), np.where(mask, 0., AW), ~mask)
+                assert np.isclose(_chi2(filter_names=names, s_sdss=width), expected)
 
 
 def test_all_sdss():
-    assert np.isclose(_chi2(filter_names=("g_sdss", "r_sdss", "i_sdss")), _expected(0.05, 0., False))
+    names = ("g_sdss", "r_sdss", "i_sdss")
+    for width in (0.03, 0.05, 0.07):
+        loglike, diagnostics = _evaluate(filter_names=names, s_sdss=width)
+        sigma = np.hypot(ERR, width * PRED)
+        expected_chi2 = np.sum(((OBS - PRED) / sigma)**2)
+        expected_loglike = -0.5 * expected_chi2 - np.log(np.sqrt(2 * np.pi) * sigma).sum()
+        np.testing.assert_allclose(loglike, expected_loglike)
+        np.testing.assert_allclose(diagnostics["chi2"], expected_chi2)
+        np.testing.assert_allclose(diagnostics["sigma_total"], sigma)
+    derivative = jax.jit(jax.grad(lambda width: _evaluate(filter_names=names, s_sdss=width)[0]))(0.05)
+    assert np.isfinite(derivative) and derivative != 0.0
+
+
+def test_sdss_requires_fitted_width():
+    import pytest
+    with pytest.raises(ValueError, match="s_sdss is required"):
+        _chi2(filter_names=("g_sdss", "r_sdss", "i_sdss"))
 
 
 def test_filter_count_mismatch():
@@ -69,9 +89,17 @@ def test_sdss_mean_names_reach_every_model_evaluation(monkeypatch):
     calls = []
 
     def record(**kw):
-        calls.append(tuple(kw.get("filter_names", ())))
+        calls.append((tuple(kw.get("filter_names", ())), kw["s_sdss"]))
         return original(**kw)
 
     monkeypatch.setattr(sed, "photometric_loglike", record)
-    trace(seed(sed.grahsp_photometric_model, 0)).get_trace(context)
-    assert calls and all(names == ("r_sdss",) for names in calls)
+    model_trace = trace(seed(sed.grahsp_photometric_model, 0)).get_trace(context)
+    site = model_trace["s_sdss"]
+    assert site["type"] == "sample" and site["value"].shape == () and site["value"] > 0
+    assert calls and all(names == ("r_sdss",) and width == site["value"] for names, width in calls)
+    assert "photometry_sigma_total" in model_trace
+
+    cfg.photometry.filter_names[0] = cfg.filters.curves[0].name = "other"
+    context = build_model_context(cfg)
+    model_trace = trace(seed(sed.grahsp_photometric_model, 0)).get_trace(context)
+    assert "s_sdss" not in model_trace

@@ -144,9 +144,13 @@ likelihood. With the host-capture model, the data are compared with the
 aperture-captured model flux (see :doc:`photometry`).
 
 The five SDSS mean fluxes (u_sdss through z_sdss) retain catalog errors
-and use a fixed standard deviation of 5% of the model flux in place of
-the fitted systematic width, AGN mismatch and single-epoch variability.
-Other variance terms remain unchanged. Use these identifiers for means.
+and use a shared fitted fractional width, ``s_sdss``, in place of the
+systematic width, AGN mismatch and single-epoch variability. This width has
+a normal prior with mean 0.05 and standard deviation 0.02, truncated below
+at zero, and multiplies the total model flux. Other variance terms remain
+unchanged. The likelihood includes the normalization for the fitted scale,
+and chi-square and residuals use the same SDSS variance. Use these
+identifiers for means.
 
 The variance terms in `Full likelihood`_:
 

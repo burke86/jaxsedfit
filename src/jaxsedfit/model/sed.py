@@ -91,7 +91,7 @@ from .joint_spectrum import (
     _spectral_nebular_emission_rest,
     _spectrum_continuum_log_pivot,
 )
-from .likelihood import _sample_spectral_jitter_variance, photometric_loglike, spectroscopic_loglike
+from .likelihood import SDSS_MEAN_FILTERS, _sample_spectral_jitter_variance, photometric_loglike, spectroscopic_loglike
 from .line_profiles import _line_gaussians
 from .metallicity import _fixed_metallicity_host_basis, _resolve_tied_metallicity
 from .nebular import _build_nebular_components
@@ -1933,6 +1933,9 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
+    filter_names = cfg.photometry.filter_names if cfg.photometry is not None else ()
+    has_sdss = any(name in SDSS_MEAN_FILTERS for name in filter_names)
+    s_sdss = numpyro.sample("s_sdss", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if has_sdss else None
     logl, sed_chi2_diagnostics = photometric_loglike(
         pred_fluxes=pred_fluxes,
         obs_fluxes=obs_fluxes,
@@ -1951,13 +1954,16 @@ def evaluate_photometric_state(
         attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
         transmitted_fraction=trans_fluxes,
         lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
-        filter_names=cfg.photometry.filter_names if cfg.photometry is not None else (),
+        filter_names=filter_names,
+        s_sdss=s_sdss,
         filter_wavelength=filter_wavelength,
         redshift=redshift,
         nebular_line_component=local_nebular_line_fluxes,
         local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
         return_diagnostics=True,
     )
+    if has_sdss:
+        numpyro.deterministic("photometry_sigma_total", sed_chi2_diagnostics["sigma_total"])
     sed_chi2 = sed_chi2_diagnostics["chi2"]
     sed_n_eff = sed_chi2_diagnostics["n_eff"]
     sed_reduced_chi2 = sed_chi2_diagnostics["reduced_chi2"]

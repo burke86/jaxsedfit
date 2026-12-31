@@ -532,6 +532,11 @@ def _median_effective_variance(fitter, pred: dict[str, Any]) -> np.ndarray:
         Predictive arrays returned by :meth:`jaxsedfit.JAXSEDFit.predict`.
     """
     pred_fluxes = np.asarray(_median_site(pred, "pred_fluxes"), dtype=float)
+    if "photometry_sigma_total" in pred:
+        sigma = np.asarray(_median_site(pred, "photometry_sigma_total"), dtype=float)
+        if sigma.shape != pred_fluxes.shape:
+            raise ValueError("photometry_sigma_total must match the model filter order and shape")
+        return sigma**2
     agn_fluxes = np.asarray(_median_site(pred, "agn_fluxes"), dtype=float) if "agn_fluxes" in pred else np.zeros_like(pred_fluxes)
     agn_variability_nev = float(np.median(np.asarray(pred["agn_variability_nev"], dtype=float))) if "agn_variability_nev" in pred else 0.0
     transmitted_fraction = (
