@@ -135,15 +135,11 @@ def _absorbed_line_luminosity(line_wave, line_lumin, ebv, opt_index, nir_index, 
 
 
 def _apply_biattenuation(
-    wave_rest, gal_spec, agn_spec, ebv_gal, ebv_agn, opt_index, nir_index, norm, lam_break, noll_delta=None
+    wave_rest, gal_spec, agn_spec, host_screen, agn_screen, opt_index, nir_index, norm, lam_break
 ):
-    """Apply differential attenuation to host and AGN components.
+    """Attenuate each spectrum with its assigned line-of-sight screen.
 
-    The returned ``dust_luminosity`` is the host-galaxy luminosity absorbed by
-    the galaxy attenuation curve. AGN light is attenuated separately, but its
-    absorbed luminosity is not added to the host dust energy-balance budget.
-    With ``noll_delta`` the host screen (seen by host and AGN light) uses the
-    Noll et al. (2009) curve, and the AGN's own screen keeps the broken power law.
+    Only absorbed host light heats host dust.
 
     Parameters
     ----------
@@ -153,10 +149,8 @@ def _apply_biattenuation(
         Intrinsic host (stellar + nebular) L_lambda in W/Angstrom, shape (n_wave,).
     agn_spec : jax.Array
         Intrinsic attenuable AGN L_lambda in W/Angstrom, shape (n_wave,).
-    ebv_gal : float or jax.Array
-        Host-galaxy E(B-V) in magnitudes (also seen by the AGN).
-    ebv_agn : float or jax.Array
-        Additional nuclear AGN E(B-V) in magnitudes.
+    host_screen, agn_screen : float, jax.Array or DustScreen
+        Total GRAHSP E(B-V) or separate Noll and GRAHSP contributions for each component.
     opt_index : float
         Broken power-law index blueward of ``lam_break``.
     nir_index : float
@@ -165,18 +159,10 @@ def _apply_biattenuation(
         Broken power-law curve value at ``lam_break``.
     lam_break : float
         Break wavelength in Angstrom.
-    noll_delta : float or jax.Array, optional
-        Noll et al. (2009) slope ``delta`` for the host screen; None uses the broken
-        power law for both screens.
     """
     curve = _attenuation_curve(wave_rest, opt_index, nir_index, norm, lam_break)
-    if noll_delta is None:
-        gal_att = gal_spec * 10 ** (ebv_gal * curve / -2.5)
-        agn_att = agn_spec * 10 ** ((ebv_gal + ebv_agn) * curve / -2.5)
-    else:
-        host_mag = ebv_gal * _noll2009_attenuation_curve(wave_rest, noll_delta)
-        gal_att = gal_spec * 10 ** (host_mag / -2.5)
-        agn_att = agn_spec * 10 ** ((host_mag + ebv_agn * curve) / -2.5)
+    gal_att = gal_spec * 10 ** (_screen_magnitudes(host_screen, wave_rest, curve) / -2.5)
+    agn_att = agn_spec * 10 ** (_screen_magnitudes(agn_screen, wave_rest, curve) / -2.5)
     host_absorbed = jnp.clip(gal_spec - gal_att, 0.0, None)
     dust_luminosity = jnp.clip(jnp.trapezoid(host_absorbed, wave_rest), 0.0, None)
     return gal_att, agn_att, host_absorbed, dust_luminosity
