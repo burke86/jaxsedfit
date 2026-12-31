@@ -42,6 +42,7 @@ from numpyro.diagnostics import print_summary as print_diagnostics_summary
 from .approximate import _draw_from_hessian, gaussian_vi, latent_sites, linearized_values, site_transforms
 from ..config import FitConfig, fit_config_from_mapping, serialize_config
 from .inference import nuts_metric_diagnostics, nuts_transition_diagnostics
+from ..model.likelihood import SDSS_MEAN_FILTERS
 from ..model.sed import grahsp_photometric_model
 from ..context.build import ModelContext, build_model_context
 from .results import FitResult, _FitState, median_mapping
@@ -877,6 +878,12 @@ class JAXSEDFit:
         executable and bound peak memory to one model evaluation plus the
         returned host arrays.
         """
+        filter_names = getattr(getattr(self.config, "photometry", None), "filter_names", ())
+        if any(name in SDSS_MEAN_FILTERS for name in filter_names) and "s_sdss" not in samples:
+            raise ValueError(
+                "The posterior lacks the SDSS photometric width s_sdss. "
+                "Use saved predictive products or regenerate with the original fitted model."
+            )
         draw_count = self._prediction_draw_count(samples)
         rng_keys = (
             (rng_key,)
