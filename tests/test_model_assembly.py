@@ -1530,7 +1530,6 @@ def test_spectrum_agn_variability_factor_is_bluer_when_brighter():
 def _variability_cfg(n_spectra):
     cfg = _cfg(spectroscopy_enabled=True, n_wave=256)
     cfg.likelihood.fit_spectrum_scale = False
-    cfg.likelihood.fit_spectrum_agn_variability = True
     cfg.agn.fit_lines = False
     cfg.agn.use_smart_line_priors = False
     if n_spectra > 1:
@@ -1564,6 +1563,7 @@ def test_spectrum_agn_variability_rescales_disk_and_torus_not_host(monkeypatch, 
     assert "spectrum_agn_variability_z" not in base
     assert np.shape(tr["spectrum_agn_variability_z"]["value"]) == (() if n_spectra == 1 else (n_spectra,))
     sigma = float(_site(tr, "spectrum_agn_variability_sigma_ln"))
+    assert sigma == pytest.approx(0.1 * np.log(10.0))
     np.testing.assert_allclose(_site(tr, "spectrum_agn_log_amplitude"), sigma * z)
 
     index = np.asarray(context.spec_spectrum_index, dtype=int)
