@@ -103,12 +103,10 @@ half the extended light is captured:
    \eta_b = \frac{r_b^2}{r_b^2 + r_{\rm host}^2}.
 
 This is a logistic function of :math:`\ln r_b` with a fixed slope of 2. The
-physical host half-light radius has prior
-:math:`\log_{10}(R_{\rm host}/{\rm kpc}) \sim \mathcal{N}(\log_{10}5, 0.25)`.
-It is converted using the Planck18 proper angular-diameter distance at the
-object's redshift, including the sampled redshift when fitted. The sampled site
-``log_host_capture_scale_arcsec`` remains the natural log of the angular radius.
-An explicit prior on that site overrides the physical default. Each
+angular host half-light radius has a log-normal prior,
+:math:`\ln(r_{\rm host}/{\rm arcsec}) \sim \mathcal{N}(\ln 0.75, 0.5)`.
+The sampled site ``log_host_capture_scale_arcsec`` is the natural log of the
+angular radius. An explicit prior on that site overrides the default. Each
 measurement's radius comes from its metadata and ``photometry_method``:
 
 * with ``aperture_diameter_arcsec``, :math:`r_b` is half the diameter;

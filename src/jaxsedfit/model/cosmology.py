@@ -3,48 +3,8 @@
 from __future__ import annotations
 
 import jax.numpy as jnp
-import numpy as np
-from astropy import constants as const, units as u
-from astropy.cosmology import Planck18
 
 from .constants import C_KMS, MPC_TO_M
-
-
-# Fixed Gauss-Legendre nodes allow differentiation through the sampled redshift.
-_PLANCK_NODES, _PLANCK_WEIGHTS = np.polynomial.legendre.leggauss(64)
-_PLANCK_NEUTRINO_Y = Planck18.m_nu.to_value(u.eV) / (
-    const.k_B.to_value(u.eV / u.K) * Planck18.Tnu0.to_value(u.K)
-)
-
-
-def _planck18_arcsec_per_kpc_jax(redshift):
-    """Planck18 proper angular scale in arcsec/kpc at strictly positive z.
-
-    Includes photon and massive-neutrino energy density, using the same
-    Komatsu et al. (2011) neutrino approximation as Astropy Planck18.
-    The fixed cosmology is independent of the user's SED distance settings.
-    """
-    z = jnp.asarray(redshift, dtype=jnp.float64)
-    z_grid = z[..., None] * (1.0 + jnp.asarray(_PLANCK_NODES)) / 2.0
-    one_plus_z = 1.0 + z_grid
-    neutrino_y = jnp.asarray(_PLANCK_NEUTRINO_Y) / one_plus_z[..., None]
-    neutrino_relative = (
-        0.22710731766
-        * float(Planck18.Neff / len(_PLANCK_NEUTRINO_Y))
-        * jnp.sum((1.0 + (0.3173 * neutrino_y) ** 1.83) ** 0.54644808743, axis=-1)
-    )
-    e_squared = (
-        float(Planck18.Om0) * one_plus_z**3
-        + float(Planck18.Ogamma0) * (1.0 + neutrino_relative) * one_plus_z**4
-        + float(Planck18.Ode0)
-    )
-    comoving_mpc = (
-        C_KMS / Planck18.H0.to_value(u.km / u.s / u.Mpc)
-        * z / 2.0
-        * jnp.sum(jnp.asarray(_PLANCK_WEIGHTS) / jnp.sqrt(e_squared), axis=-1)
-    )
-    angular_diameter_kpc = 1000.0 * comoving_mpc / (1.0 + z)
-    return (180.0 * 3600.0 / jnp.pi) / angular_diameter_kpc
 
 
 def _flat_lcdm_luminosity_distance_m_jax(redshift, h0: float, om0: float):

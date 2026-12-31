@@ -302,7 +302,7 @@ Aperture, calibration, and likelihood outputs
    * - ``log_host_capture_scale_arcsec``, ``log_host_capture_scale_arcsec_fit``
      - ln(arcsec)
      - Projected half-light radius. With host capture disabled the derived field
-       reports the angular equivalent of the 5 kpc reference radius only.
+       reports the 0.75 arcsec reference radius only.
    * - ``host_capture_slope_fit``
      - dimensionless
      - Capture-model slope; currently fixed at 2.

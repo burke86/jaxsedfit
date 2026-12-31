@@ -3,7 +3,6 @@ import jax
 import jax.numpy as jnp
 import numpyro.distributions as dist
 import pytest
-from astropy.cosmology import Planck18
 from numpyro.handlers import seed, substitute, trace
 
 from jaxsedfit.config import (
@@ -679,9 +678,12 @@ def test_dl07_uses_prospector_uniform_umin_prior_and_fixed_umax(monkeypatch):
 
 
 @pytest.mark.parametrize("sample_redshift", [False, True])
-def test_host_size_prior_has_fixed_physical_scale(monkeypatch, sample_redshift):
+@pytest.mark.parametrize("joint", [False, True])
+def test_host_size_prior_has_fixed_angular_scale(monkeypatch, sample_redshift, joint):
     _patch_ssp(monkeypatch)
-    cfg = _cfg(fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0])
+    cfg = _cfg(
+        fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0], spectroscopy_enabled=joint
+    )
     cfg.likelihood.use_host_capture_model = True
     cfg.galaxy.cosmology_h0 = 72.0
     cfg.observation.redshift = 1.0
@@ -690,24 +692,21 @@ def test_host_size_prior_has_fixed_physical_scale(monkeypatch, sample_redshift):
         cfg.observation.redshift_mode = "fit"
         cfg.observation.redshift_err = 0.4
         data["redshift"] = 1.5
-    expected_redshift = 1.5 if sample_redshift else 1.0
     tr = _deterministic_trace(build_model_context(cfg), data)
     fn = tr["log_host_capture_scale_arcsec"]["fn"]
-    expected = np.log(5.0 * Planck18.arcsec_per_kpc_proper(expected_redshift).value)
+    expected = np.log(0.75)
     np.testing.assert_allclose(fn.loc, expected, rtol=1e-10, atol=1e-10)
-    np.testing.assert_allclose(fn.scale, 0.25 * np.log(10.0), rtol=1e-10)
+    np.testing.assert_allclose(fn.scale, 0.5, rtol=1e-10)
     assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(0.7))
 
 
 def test_inactive_host_capture_reports_only_reference_radius(monkeypatch):
-    from astropy.cosmology import Planck18
-
     _patch_ssp(monkeypatch)
     cfg = _cfg(fit_agn=False)
     cfg.likelihood.use_host_capture_model = False
     tr = _deterministic_trace(build_model_context(cfg))
     assert "log_host_capture_scale_arcsec" not in tr
-    expected = 5.0 * Planck18.arcsec_per_kpc_proper(cfg.observation.redshift).value
+    expected = 0.75
     assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(expected))
 
 

@@ -63,7 +63,7 @@ from .constants import (
     NOLL_DELTA_PRIOR_LOC,
     NOLL_DELTA_PRIOR_SCALE,
 )
-from .cosmology import _luminosity_distance_m_jax, _planck18_arcsec_per_kpc_jax
+from .cosmology import _luminosity_distance_m_jax
 from .dust import (
     DustScreen,
     _absorbed_line_luminosity,
@@ -1043,12 +1043,12 @@ def evaluate_photometric_state(
     else:
         host_obs = jnp.zeros_like(total_obs)
         host_fluxes_total = jnp.zeros_like(pred_fluxes_raw)
-    log_reference_radius = jnp.log(5.0 * _planck18_arcsec_per_kpc_jax(redshift))
+    log_reference_radius = jnp.asarray(np.log(0.75), dtype=jnp.float64)
     if host_capture_enabled:
         log_host_capture_scale_arcsec = _sample_prior(
             prior_config,
             "log_host_capture_scale_arcsec",
-            dist.Normal(log_reference_radius, 0.25 * np.log(10.0)),
+            dist.Normal(log_reference_radius, 0.5),
         )
         host_capture_slope = jnp.asarray(2.0, dtype=jnp.float64)
         phot_capture_raw = _host_capture_fraction(
