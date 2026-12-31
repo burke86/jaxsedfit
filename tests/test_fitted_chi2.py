@@ -110,6 +110,7 @@ def _agn_latents(context, **overrides):
 def test_chi2_matches_spectral_and_band_residuals(_fake_ssp, width):
     cfg = _agn_scale_cfg(fit_host=False)
     cfg.photometry.filter_names[0] = cfg.filters.curves[0].name = "g_sdss"
+    cfg.photometry.time_averaged = [True] + [False] * (len(cfg.photometry.fluxes) - 1)
     cfg.spectroscopy.mask = [False] + [True] * 40
     context = build_model_context(cfg)
     latents = _agn_latents(context, log_spectrum_scale=np.log(1.6),

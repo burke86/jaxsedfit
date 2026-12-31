@@ -40,9 +40,8 @@ from numpyro.infer.reparam import Reparam
 from numpyro.diagnostics import print_summary as print_diagnostics_summary
 
 from .approximate import _draw_from_hessian, gaussian_vi, latent_sites, linearized_values, site_transforms
-from ..config import FitConfig, fit_config_from_mapping, serialize_config
+from ..config import SDSS_FILTERS, FitConfig, fit_config_from_mapping, serialize_config
 from .inference import nuts_metric_diagnostics, nuts_transition_diagnostics
-from ..model.likelihood import SDSS_MEAN_FILTERS
 from ..model.sed import grahsp_photometric_model
 from ..context.build import ModelContext, build_model_context
 from .results import FitResult, _FitState, median_mapping
@@ -878,8 +877,8 @@ class JAXSEDFit:
         executable and bound peak memory to one model evaluation plus the
         returned host arrays.
         """
-        filter_names = getattr(getattr(self.config, "photometry", None), "filter_names", ())
-        if any(name in SDSS_MEAN_FILTERS for name in filter_names) and "s_sdss" not in samples:
+        photometry = getattr(self.config, "photometry", None)
+        if photometry is not None and any(photometry.sdss_mean_mask) and "s_sdss" not in samples:
             raise ValueError(
                 "The posterior lacks the SDSS photometric width s_sdss. "
                 "Use saved predictive products or regenerate with the original fitted model."
@@ -2721,7 +2720,8 @@ class JAXSEDFit:
             # Invalidate them and regenerate predictions from the original draws.
             noise = config.get("likelihood", {})
             retired = ("reference_spectrum_floor", "reference_photometry_floor", "reference_agn_floor")
-            if any(key in noise for key in retired):
+            fixed_diagnostics = any(key in noise for key in retired)
+            if fixed_diagnostics:
                 for key in retired:
                     noise.pop(key, None)
                 payload["predictive"] = None
@@ -2730,6 +2730,13 @@ class JAXSEDFit:
                 for group in ("sed", "spectroscopy", "joint"):
                     for key in ("chi2", "reduced_chi2", "n_eff", "chi2_ref", "reduced_chi2_ref", "n_ref"):
                         samples.pop(f"{group}_{key}", None)
+            # Archived fits with s_sdss applied it to all SDSS bands. Keep
+            # fixed-floor archives without the width readable, but require
+            # their original model if asked to regenerate predictions.
+            photometry = config.get("photometry")
+            if photometry and "time_averaged" not in photometry:
+                if fixed_diagnostics or "s_sdss" in (payload.get("samples") or {}):
+                    photometry["time_averaged"] = [name in SDSS_FILTERS for name in photometry["filter_names"]]
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")

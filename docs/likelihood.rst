@@ -160,16 +160,20 @@ catalog points than a Gaussian. Upper limits (``is_upper_limit``) use a one-side
 likelihood. With the host-capture model, the data are compared with the
 aperture-captured model flux (see :doc:`photometry`).
 
-The five SDSS mean fluxes (u_sdss through z_sdss) retain catalog errors
-and use a shared fitted fractional width, ``s_sdss``, in place of the
-systematic width, AGN mismatch and single-epoch variability. This width has
-a normal prior with mean 0.05 and standard deviation 0.02, truncated below
-at zero, and multiplies the total model flux. Other variance terms remain
-unchanged. The likelihood includes the normalization for the fitted scale,
-and chi-square and residuals use the same SDSS variance. Use these
-identifiers for means. Older posterior bundles without ``s_sdss`` can still
-expose saved predictive products. Regenerating from those older samples requires
-the original fitted model, so a prior draw cannot enter an archived fit.
+Ordinary SDSS catalog points retain the usual systematics, AGN template
+mismatch and epoch variability terms. The filter name identifies a passband.
+For a mean over multiple epochs, set the corresponding entry of
+``PhotometryData.time_averaged`` to ``True``. Usable means in ``u_sdss``,
+``g_sdss``, ``r_sdss``, ``i_sdss`` and ``z_sdss`` share one fitted width
+``s_sdss``. Its square times the squared total model flux replaces those
+three variance terms. The quoted error and other variance terms remain.
+The prior is a normal distribution centered on 0.05 with standard deviation
+0.02, truncated below at zero. Fitted residuals use the same variance.
+
+For older archives without temporal metadata, a saved ``s_sdss`` draw
+applies to every SDSS band as in the original fit. Historical fixed-floor
+archives without this width still expose their posterior samples. Use the
+original fitting code to regenerate their SDSS predictions.
 
 The variance terms in `Full likelihood`_:
 

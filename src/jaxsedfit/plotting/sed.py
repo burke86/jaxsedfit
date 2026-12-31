@@ -541,16 +541,13 @@ def _median_effective_variance(fitter, pred: dict[str, Any]) -> np.ndarray:
     pred : mapping
         Predictive arrays returned by :meth:`jaxsedfit.JAXSEDFit.predict`.
     """
-    from ..model.likelihood import SDSS_MEAN_FILTERS
-
     pred_fluxes = np.asarray(_median_site(pred, "pred_fluxes"), dtype=float)
     if "photometry_sigma_total" in pred:
         sigma = np.asarray(_median_site(pred, "photometry_sigma_total"), dtype=float)
         if sigma.shape != pred_fluxes.shape:
             raise ValueError("photometry_sigma_total must match the model filter order and shape")
         return sigma**2
-    names = getattr(fitter.config.photometry, "filter_names", ())
-    if any(name in SDSS_MEAN_FILTERS for name in names):
+    if any(getattr(fitter.config.photometry, "sdss_mean_mask", ())):
         raise ValueError("Saved SDSS predictions lack fitted photometry_sigma_total; use the original fitted model to regenerate them.")
     agn_fluxes = np.asarray(_median_site(pred, "agn_fluxes"), dtype=float) if "agn_fluxes" in pred else np.zeros_like(pred_fluxes)
     agn_variability_nev = float(np.median(np.asarray(pred["agn_variability_nev"], dtype=float))) if "agn_variability_nev" in pred else 0.0

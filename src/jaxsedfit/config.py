@@ -52,6 +52,9 @@ class Observation:
         self.redshift_mode = mode
 
 
+SDSS_FILTERS = frozenset(f"{band}_sdss" for band in "ugriz")
+
+
 @dataclass
 class PhotometryData:
     """Observed photometric measurements and associated metadata.
@@ -70,6 +73,9 @@ class PhotometryData:
     explicit fixed apertures, ``auto`` for Kron/AUTO-like photometry,
     ``model``/``cmodel``/``petrosian`` for extended-source model measurements,
     and ``catalog`` only when the catalog flux semantics are not known.
+
+    ``time_averaged`` marks measurements averaged across multiple epochs.
+    Only marked SDSS measurements use the shared mean-flux error model.
     """
     filter_names: Sequence[str]
     fluxes: Sequence[float]
@@ -78,6 +84,20 @@ class PhotometryData:
     psf_fwhm_arcsec: Sequence[float | None] | None = None
     aperture_diameter_arcsec: Sequence[float | None] | None = None
     photometry_method: Sequence[str | None] | None = None
+    time_averaged: Sequence[bool] | None = None
+
+    @property
+    def sdss_mean_mask(self) -> tuple[bool, ...]:
+        """Identify usable SDSS time averages before tracing the model."""
+        if self.time_averaged is None:
+            return (False,) * len(self.filter_names)
+        values = np.asarray(self.fluxes, dtype=float)
+        errors = np.asarray(self.errors, dtype=float)
+        valid = np.isfinite(values) & np.isfinite(errors) & (errors > 0)
+        return tuple(
+            bool(averaged and name in SDSS_FILTERS and ok)
+            for name, averaged, ok in zip(self.filter_names, self.time_averaged, valid, strict=True)
+        )
 
     def validate(self) -> None:
         """Validate array lengths for one photometry payload."""
@@ -90,6 +110,11 @@ class PhotometryData:
             raise ValueError("psf_fwhm_arcsec must match filter_names length.")
         if self.aperture_diameter_arcsec is not None and len(self.aperture_diameter_arcsec) != n:
             raise ValueError("aperture_diameter_arcsec must match filter_names length.")
+        if self.time_averaged is not None:
+            flags = np.asarray(self.time_averaged)
+            if flags.shape != (n,) or (n and flags.dtype.kind != "b"):
+                raise ValueError("time_averaged must contain one boolean per photometric measurement.")
+            self.time_averaged = flags.tolist()
         if self.photometry_method is not None and len(self.photometry_method) != n:
             raise ValueError("photometry_method must match filter_names length.")
         if self.photometry_method is not None:

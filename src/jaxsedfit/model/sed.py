@@ -92,7 +92,6 @@ from .joint_spectrum import (
     _spectrum_continuum_log_pivot,
 )
 from .likelihood import (
-    SDSS_MEAN_FILTERS,
     _sample_spectral_jitter_variance,
     photometric_loglike,
     spectroscopic_loglike,
@@ -1933,10 +1932,8 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
-    filter_names = cfg.photometry.filter_names if cfg.photometry is not None else ()
-    has_sdss = any(name in SDSS_MEAN_FILTERS for name in filter_names)
-    s_sdss = numpyro.sample("s_sdss", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if has_sdss else None
-    # Keep the same bands, errors and component fluxes in both evaluations.
+    sdss_mean_mask = cfg.photometry.sdss_mean_mask if cfg.photometry is not None else ()
+    s_sdss = numpyro.sample("s_sdss", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if any(sdss_mean_mask) else None
     photometry_inputs = dict(
         pred_fluxes=pred_fluxes,
         obs_fluxes=obs_fluxes,
@@ -1953,7 +1950,7 @@ def evaluate_photometric_state(
         attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
         transmitted_fraction=trans_fluxes,
         lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
-        filter_names=filter_names,
+        sdss_mean_mask=sdss_mean_mask,
         s_sdss=s_sdss,
         filter_wavelength=filter_wavelength,
         redshift=redshift,

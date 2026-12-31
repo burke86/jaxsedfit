@@ -24,6 +24,14 @@ optional per-point metadata:
 ``is_upper_limit``
    Marks one-sided photometric constraints.
 
+``time_averaged``
+   An optional boolean per measurement. Mark a flux ``True`` when it is a
+   mean over multiple epochs. The default is ``False`` for every row.
+   For example, use ``[True, False]`` for a light-curve mean and a catalog
+   measurement through the same SDSS filter. Both can use PSF photometry.
+   Only SDSS time averages use the shared fractional width in
+   :doc:`likelihood`.
+
 ``psf_fwhm_arcsec``
    The effective PSF size of each point. Used by the aperture model below.
 
