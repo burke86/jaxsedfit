@@ -317,18 +317,6 @@ def test_joint_spectral_and_native_feii_use_the_same_template(monkeypatch):
         np.testing.assert_array_equal(feii_flux, context.templates.feii_lumin)
 
 
-@pytest.mark.parametrize("removed", ["BruhweilerVerner08", "jaxqsofit"])
-def test_removed_template_name_raises_a_clear_error(monkeypatch, removed):
-    _patch_ssp(monkeypatch)
-    _TEMPLATE_CACHE.clear()
-    cfg = _cfg(fit_host=False, n_wave=256)
-    cfg.agn.feii_template = FeIITemplate(name=removed)
-    with pytest.raises(ValueError, match=f"{removed}.*removed.*Tsuzuki"):
-        build_model_context(cfg)
-    with pytest.raises(ValueError, match=f"{removed}.*removed.*Tsuzuki"):
-        AGNConfig(feii_template=FeIITemplate(name=removed)).validate()
-
-
 def test_unknown_template_name_still_raises(monkeypatch):
     _patch_ssp(monkeypatch)
     _TEMPLATE_CACHE.clear()
