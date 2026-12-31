@@ -713,6 +713,69 @@ def plot_spectrum(fitter, **kwargs):
     """
     return fitter.plot_fig(**kwargs)
 
+def _scale_spectrum_panel(ax, wave, flux, model, photometry, ylims):
+    """Frame the measured spectrum without letting a broadband point set the limits."""
+    wave, flux, model = (np.asarray(a, dtype=float) for a in (wave, flux, model))
+    valid = np.isfinite(wave) & np.isfinite(flux)
+    if not valid.any():
+        return
+    x = wave[valid]
+    pad = 0.01 * np.ptp(x)
+    if pad > 0:
+        ax.set_xlim(x.min() - pad, x.max() + pad)
+    if ylims is not None:
+        ax.set_ylim(*ylims)
+        return
+
+    values = np.concatenate([flux[valid], model[valid & np.isfinite(model)]])
+    lo, hi = np.percentile(values, [0.5, 99.5])
+    lo, hi = min(lo, 0.0), max(hi, 0.0)
+    span = hi - lo
+    if span <= 0:
+        return
+    bottom, top = lo - 0.10 * span, hi + 0.15 * span
+    ax.set_ylim(bottom, top)
+    # Mark a single extremum per contiguous excursion of the observed pixels.
+    for sign, edge, marker in ((1, top, "^"), (-1, bottom, "v")):
+        indices = np.flatnonzero(valid & (sign * (flux - edge) > 0))
+        if indices.size:
+            groups = np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1)
+            peaks = [g[np.argmax(sign * flux[g])] for g in groups]
+            ax.scatter(wave[peaks], np.full(len(peaks), edge), marker=marker, s=30,
+                       color=PLOT_COLORS["data"], clip_on=False, zorder=10, label="_offscale_spectrum")
+
+    if photometry is None:
+        return
+    px, _, py, _ = photometry
+    px, py = np.asarray(px), np.asarray(py)
+    left, right = ax.get_xlim()
+    visible = (px >= left) & (px <= right) & np.isfinite(py)
+    label = "Off-scale PSF"
+    for outside, edge, marker in ((py > top, top - 0.04 * span, "^"),
+                                  (py < bottom, bottom + 0.04 * span, "v")):
+        mask = visible & outside
+        if mask.any():
+            ax.plot(px[mask], np.full(mask.sum(), edge), marker, color=PLOT_COLORS["model"],
+                    ms=7, mec="white", mew=0.65, zorder=11, label=label)
+            label = "_nolegend_"
+
+
+def _scale_residual_panel(ax, wave, residual):
+    """Zoom around zero and mark clipped residuals at their original wavelengths."""
+    wave, residual = np.asarray(wave), np.asarray(residual)
+    valid = np.isfinite(wave) & np.isfinite(residual)
+    if not valid.any():
+        return
+    limit = max(3.0, 3 * 1.4826 * np.median(np.abs(residual[valid])))
+    ax.set_ylim(-limit, limit)
+    for sign, marker in ((1, "^"), (-1, "v")):
+        outside = valid & (sign * residual > limit)
+        if outside.any():
+            ax.scatter(wave[outside], np.full(outside.sum(), sign * 0.90 * limit),
+                       color="#b0293f", marker=marker, s=16, linewidths=0,
+                       zorder=8, label="_offscale_residual")
+
+
 def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylims=None, plot_residual=True, show_title=True,
              plot_1sigma=True, sigma_alpha=0.12, show_plot=True, plot_psf_space=False, plot_intrinsic_powerlaw=False):
     """Plot data, model components, line decomposition, and residuals.
@@ -815,25 +878,6 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
         if arr.size == 0:
             return False
         return float(np.nanmax(np.abs(arr))) >= comp_floor
-
-    def _finite_component_values(*arrays):
-        """Collect finite values from one or more component arrays.
-
-
-        Parameters
-        ----------
-        *arrays : tuple
-            Additional positional arguments.
-        """
-        vals = []
-        for arr in arrays:
-            if arr is None:
-                continue
-            arr = np.asarray(arr, dtype=float)
-            arr = arr[np.isfinite(arr)]
-            if arr.size > 0:
-                vals.append(arr)
-        return vals
 
     pred_bands = getattr(fitter, "pred_bands_psf" if use_psf_space else "pred_bands", None) or {}
     if plot_1sigma and pred_bands:
@@ -1083,66 +1127,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
                     )
                     drew_narrow_label = True
 
-    ax.set_xlim(fitter.wave.min(), fitter.wave.max())
-    if ylims is None:
-        robust_data_ylim = []
-        for data_arr in (fitter.flux_prereduced, fitter.flux):
-            data_arr = np.asarray(data_arr, dtype=float)
-            finite = data_arr[np.isfinite(data_arr)]
-            if finite.size == 0:
-                continue
-            lo, hi = np.nanpercentile(finite, [0.5, 99.9])
-            med = float(np.nanmedian(finite))
-            mad = float(1.4826 * np.nanmedian(np.abs(finite - med)))
-            if np.isfinite(mad) and mad > 0.0:
-                lo = max(float(lo), med - 10.0 * mad)
-                hi = min(float(hi), med + 10.0 * mad)
-            else:
-                lo = hi = med
-            robust_data_ylim.append(np.asarray([lo, hi], dtype=float))
-
-        component_ylim_arrays = [
-            total_model_plot,
-            host_plot,
-            pl_plot,
-            fe_total_model,
-            bc_plot,
-            line_plot,
-            *[model for _, model in custom_components],
-            *[model for _, model in custom_line_components],
-        ]
-        if plot_1sigma and pred_bands:
-            for key in ('total_model', 'host', 'PL', 'FeII', 'Balmer_cont', 'lines'):
-                if key not in pred_bands:
-                    continue
-                lo, hi = pred_bands[key]
-                if len(lo) != len(fitter.wave) or len(hi) != len(fitter.wave):
-                    continue
-                mid = 0.5 * (np.asarray(lo, dtype=float) + np.asarray(hi, dtype=float))
-                if _show_component(mid):
-                    component_ylim_arrays.extend([lo, hi])
-            for name, model in custom_components + custom_line_components:
-                if name not in pred_bands or not _show_component(model):
-                    continue
-                lo, hi = pred_bands[name]
-                if len(lo) == len(fitter.wave) and len(hi) == len(fitter.wave):
-                    component_ylim_arrays.extend([lo, hi])
-        yvals = _finite_component_values(
-            *robust_data_ylim,
-            *component_ylim_arrays,
-        )
-        if yvals:
-            yplot = np.concatenate(yvals)
-            ymin = float(np.nanmin(yplot))
-            ymax = float(np.nanmax(yplot))
-            if np.isfinite(ymin) and np.isfinite(ymax):
-                if ymax > ymin:
-                    pad = 0.10 * (ymax - ymin)
-                else:
-                    pad = max(0.1 * abs(ymax), 1.0)
-                ax.set_ylim(float(ymin - pad), float(ymax + pad))
-    else:
-        ax.set_ylim(ylims[0], ylims[1])
+    _scale_spectrum_panel(ax, fitter.wave, fitter.flux, total_model_plot, syn_phot_points, ylims)
 
     # Mark common broad-line AGN transitions on the spectrum panel.
     broad_line_markers = [
@@ -1186,11 +1171,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             rasterized=True,
         )
         ax_resid.axhline(0.0, color='k', ls='--', lw=0.8, zorder=1)
-        r = resid[np.isfinite(resid)]
-        if r.size > 0:
-            rlim = np.nanpercentile(np.abs(r), 99)
-            if np.isfinite(rlim) and rlim > 0:
-                ax_resid.set_ylim(-1.15 * rlim, 1.15 * rlim)
+        _scale_residual_panel(ax_resid, fitter.wave, resid)
         _label_residual_chi2(ax_resid, resid)
         ax_resid.set_ylabel(_STANDARDIZED_RESIDUAL_LABEL, fontsize=20)
         style_axis(ax_resid)
