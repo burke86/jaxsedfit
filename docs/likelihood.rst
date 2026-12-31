@@ -334,7 +334,8 @@ marked "fixed" is not fitted unless you give it a prior.
    * - ``log_feii_op_over_uv``
      - Normal(0, 1). Scales the optical Fe II piece (redward of 3600 Å) by
        ``exp(log_feii_op_over_uv)`` relative to the template's optical-to-UV
-       ratio. The UV piece keeps ``feii_norm``
+       ratio. The UV piece keeps ``feii_norm``. Not sampled with an Fe II
+       basis, which uses its mean weights here (see :doc:`agn`)
    * - ``balmer_norm``, ``balmer_tau``, ``balmer_vel``
      - Log-normal around 10\ :sup:`-3`, 1 and 1274 km/s, with widths 1, 0.5 and
        0.4 (ln). ``balmer_vel`` is a Gaussian sigma. 1274 km/s is the sigma of a
@@ -345,6 +346,10 @@ marked "fixed" is not fitted unless you give it a prior.
      - Log-normal around 10\ :sup:`-3` with width 2 (ln); log-normal around
        3000 km/s with width 0.4 (ln); Normal(0, 0.01) in v/c; Normal(0, 1) for
        the ln optical-to-UV Fe II scale (optical piece redward of 3600 Å)
+   * - spectral Fe II basis (``agn.feii_template.basis``): ``spectral_feii_basis_logit``
+     - Normal(0, 1) for each of the K − 1 logits, in place of
+       ``_log_op_over_uv``; basis weights softmax(ln mean weights + [logits, 0])
+       (see :doc:`agn`)
    * - spectral Balmer continuum: ``spectral_balmer_norm``, ``_tau``, ``_vel``
      - Log-normal around 10\ :sup:`-3`, 1 and 1274 km/s, with widths 2, 0.5 and
        0.4 (ln). ``_vel`` is a Gaussian sigma, limited to 4247 km/s as above
