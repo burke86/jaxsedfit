@@ -78,6 +78,49 @@ def test_joint_bal_identity_partial_covering_and_negative_decrement():
     np.testing.assert_allclose(absorbed["total"], 6.4)
 
 
+def test_bal_tilt_scales_compact_light_once_and_preserves_gradient():
+    wave = np.array([3800.0, 5000.0, 6200.0, 7200.0, 9000.0])
+    disk = np.linspace(3.0, 1.0, wave.size)
+    protected = 2.0
+    cfg = SpectralComponentConfig(
+        use_lines=False,
+        multiplicative_tilt=True,
+        custom_components=(_fixed_bal_component("trough", np.log(2.0), 0.4),),
+    )
+
+    def evaluate(tilt):
+        with seed(rng_seed=0), substitute(data={"spectral_continuum_tilt": tilt}):
+            return evaluate_joint_spectral_components(
+                wave, 1.5, disk + protected, config=cfg, bal_continuum_mjy=disk,
+            )
+
+    tilt = -0.3
+    ratio = wave / np.median(wave)
+    expected = (protected + 0.8 * disk) * ratio**tilt
+    result = evaluate(tilt)
+    np.testing.assert_allclose(result["total"], expected, rtol=1e-12)
+    np.testing.assert_allclose(result["bal_decrement"], -0.2 * disk * ratio**tilt)
+    np.testing.assert_allclose(result["custom"]["trough"], result["bal_decrement"])
+    np.testing.assert_allclose(
+        jax.jacfwd(lambda t: evaluate(t)["total"])(tilt), expected * np.log(ratio), atol=1e-12,
+    )
+
+
+def test_saturated_bal_cannot_over_subtract_tilted_continuum():
+    wave = np.linspace(3000.0, 9000.0, 17)
+    disk = np.full_like(wave, 2.0)
+    cfg = SpectralComponentConfig(
+        use_lines=False,
+        multiplicative_tilt=True,
+        custom_components=tuple(_fixed_bal_component(name, 100.0, 1.0) for name in ("a", "b", "c")),
+    )
+    with seed(rng_seed=0), substitute(data={"spectral_continuum_tilt": -0.6}):
+        result = evaluate_joint_spectral_components(wave, 0.0, disk, config=cfg)
+    unabsorbed = disk * (wave / np.median(wave)) ** -0.6
+    np.testing.assert_allclose(result["total"], 1e-6 * unabsorbed, atol=1e-12)
+    np.testing.assert_allclose(sum(result["custom"].values()), result["total"] - unabsorbed, atol=1e-12, rtol=0.0)
+
+
 def test_joint_multiple_bal_transmissions_multiply():
     wave_obs = np.linspace(1400.0, 1600.0, 9)
     disk = np.full_like(wave_obs, 3.0)
@@ -163,6 +206,31 @@ def test_bal_absorption_leaves_host_torus_and_narrow_components_unchanged():
     # Host and torus are part of the external continuum but absent from the
     # compact ``bal_continuum_mjy`` reference, so this decrement cannot touch them.
     np.testing.assert_allclose(result["custom_continuum"], 0.75 - 2.5)
+
+
+def test_bal_decrement_matches_variable_broad_features_and_tilt():
+    wave = np.linspace(4000.0, 8000.0, 17)
+    broad = make_custom_line_component(
+        "broad", {"amplitude": dist.Delta(2.0)}, _constant_custom_component, line_kind="broad",
+    )
+    narrow = make_custom_line_component(
+        "narrow", {"amplitude": dist.Delta(1.0)}, _constant_custom_component, line_kind="narrow",
+    )
+    cfg = SpectralComponentConfig(
+        use_lines=False,
+        multiplicative_tilt=True,
+        custom_components=(_fixed_bal_component("trough", np.log(2.0), 0.5),),
+        custom_line_components=(broad, narrow),
+    )
+    with seed(rng_seed=0), substitute(data={"spectral_continuum_tilt": 0.2}):
+        result = evaluate_joint_spectral_components(
+            wave, 1.5, np.ones_like(wave), config=cfg, variability_factors={"line_broad": 1.5},
+        )
+    calibration = (wave / np.median(wave)) ** 0.2
+    unabsorbed = calibration * (1.0 + 1.5 * 2.0 + 1.0)
+    np.testing.assert_allclose(result["line_narrow"], calibration)
+    np.testing.assert_allclose(result["bal_decrement"], result["total"] - unabsorbed)
+    np.testing.assert_allclose(result["custom"]["trough"], result["bal_decrement"])
 
 
 def test_joint_default_bal_components_use_one_shared_physical_site_set():
