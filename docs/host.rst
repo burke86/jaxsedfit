@@ -129,6 +129,16 @@ so that their total E(B-V) is ``ebv_gal / old_to_young_ebv_ratio``:
 extra absorbed light is added to the dust energy balance. The total E(B-V) of the
 young stars is reported as ``ebv_gal_young_fit``.
 
+When nebular processing is enabled, only the fraction ``nebular.f_esc`` of
+stellar light below 912 Angstrom reaches the screens. The remainder has
+already ionized gas or heated dust in H II regions. The fraction
+``nebular.f_dust`` goes directly into the dust luminosity once. The extra
+screen absorbs light from the surviving young stars and from the emitted
+nebular continuum and lines. The same 912 Angstrom boundary applies on the
+SED grid and on the native spectral pixels. Setting ``nebular.emission=False``
+suppresses the nebular emission but retains ionizing absorption. Setting
+``nebular.enabled=False`` passes all stellar light to the screens.
+
 Dust emission
 -------------
 
@@ -141,7 +151,8 @@ balance, as in CIGALE and GRAHSP). The absorbed luminosity is
    + \sum_i L_i^{\rm line} \left( 1 - 10^{-0.4\,A_i} \right)
    + L_{\rm ion,\,dust},
 
-where :math:`L_\lambda^{\rm host}` is the intrinsic stellar and nebular continuum,
+where :math:`L_\lambda^{\rm host}` is the stellar and nebular continuum after
+ionizing absorption and before the screens,
 :math:`L_\lambda^{\rm host,\,att}` the same after the host screen (and the
 birth-cloud screen, with differential attenuation), :math:`L_i^{\rm line}` and
 :math:`A_i` the luminosity and attenuation of each nebular line, and

@@ -48,6 +48,23 @@ def test_quasar_host_uv_uses_escaping_stellar_light_once(monkeypatch, spectrosco
         np.testing.assert_allclose(result["stellar_escaping_uv_specific_rate_prior"]["fn"].log_factor, -rate / 0.60)
 
 
+def test_uv_rate_tracks_birth_cloud_attenuated_stellar_light(monkeypatch):
+    _patch_ssp(monkeypatch)
+    rates = []
+    for enabled in (False, True):
+        cfg = _cfg(n_wave=256)
+        cfg.galaxy.differential_attenuation = enabled
+        cfg.galaxy.old_to_young_ebv_ratio = 0.44
+        context = build_model_context(cfg)
+        tr = _trace(context, _fixed_component_data(), components=True)
+        uv = np.interp(2800.0, context.rest_wave_jax, _site(tr, "host_rest_sed"))
+        mass = 10.0 ** _site(tr, "log_stellar_mass")
+        expected = 1.09e-10 * 3.3 * (2800.0 * uv / 3.828e26) / mass * 1e9
+        rates.append(_site(tr, "stellar_escaping_uv_specific_rate_gyr_inv"))
+        np.testing.assert_allclose(rates[-1], expected)
+    assert 0 < rates[1] < rates[0]
+
+
 @pytest.mark.parametrize("host,agn,kind", [(False, True, 1), (True, False, 1), (True, True, 2)])
 def test_uv_factor_only_applies_to_quasar_hosts(monkeypatch, host, agn, kind):
     _patch_ssp(monkeypatch)
