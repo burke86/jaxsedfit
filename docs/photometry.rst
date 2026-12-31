@@ -153,3 +153,41 @@ A spectrum gets its own capture fraction in the same way, from the
 with neither captures all the light. :doc:`spectroscopy` describes the other
 spectrum calibration terms, and :doc:`likelihood` lists all calibration and
 error-model terms.
+
+Same-visit aperture contrast
+----------------------------
+
+A circular aperture and a PSF fit on the same image can constrain the host
+size. Supply their difference in observed mJy after calibrating the aperture
+to a point source. The filter must appear exactly once in the photometry.
+For example, with a 3 arcsec diameter aperture in the SDSS i band,
+
+.. code-block:: python
+
+   from jaxsedfit import ApertureContrast
+
+   cfg.photometry.aperture_contrast = ApertureContrast(
+       filter_name="i_sdss",
+       difference_mjy=aperture_mjy / star_fraction - psf_mjy,
+       scale_mjy=contrast_scale_mjy,
+       point_source_fraction=star_fraction,
+       psf_fwhm_arcsec=visit_fwhm_arcsec,
+       diameter_arcsec=3.0,
+   )
+
+Measure ``star_fraction`` as the aperture-to-PSF flux ratio of nearby stars.
+The aperture may have been smoothed, so the model infers its Gaussian blur
+from this ratio and uses the visit FWHM separately for the PSF fit.
+The compact source cancels. The prediction is the total host flux in the
+observed frame times the difference between the two calibrated host responses.
+If the fit corrects for Milky Way extinction, it restores that attenuation
+for this prediction. Request ``aperture_contrast_mjy`` as an extra prediction site.
+
+A supplied contrast requires a fitted host and active host capture. It adds a
+normalized Student-t log likelihood with four degrees of freedom to the
+photometric likelihood. The band-only chi-square diagnostics stay unchanged.
+Supply the scale of the **difference**, accounting for correlated aperture and
+PSF errors and uncertainty in the stellar calibration. For a Student-t with
+four degrees of freedom the standard deviation is the scale times the square
+root of two. Exclude that visit from the corresponding mean flux and error.
+The model assumes the contrast is independent of the remaining photometry.

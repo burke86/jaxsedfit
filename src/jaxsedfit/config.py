@@ -53,6 +53,37 @@ class Observation:
 
 
 @dataclass
+class ApertureContrast:
+    """A point-source calibrated circular aperture minus PSF flux from one visit.
+
+    Both the signed difference and its Student-t scale are in observed mJy.
+    The point-source fraction is the aperture throughput measured from stars.
+    """
+
+    filter_name: str
+    difference_mjy: float
+    scale_mjy: float
+    point_source_fraction: float
+    psf_fwhm_arcsec: float
+    diameter_arcsec: float = 3.0
+
+    def validate(self, filter_names: Sequence[str]) -> None:
+        if list(filter_names).count(self.filter_name) != 1:
+            raise ValueError("Aperture contrast must identify exactly one photometry filter.")
+        # BatchedContext stacks floating-point leaves. JSON can supply e.g. 0 or 3 as integers.
+        for key in ("difference_mjy", "scale_mjy", "point_source_fraction", "psf_fwhm_arcsec", "diameter_arcsec"):
+            setattr(self, key, float(getattr(self, key)))
+        if not np.isfinite(self.difference_mjy):
+            raise ValueError("Aperture contrast difference_mjy must be finite.")
+        if not 0.0 < self.point_source_fraction < 1.0:
+            raise ValueError("Aperture contrast point_source_fraction must lie strictly between zero and one.")
+        for key in ("scale_mjy", "psf_fwhm_arcsec", "diameter_arcsec"):
+            value = getattr(self, key)
+            if not np.isfinite(value) or value <= 0.0:
+                raise ValueError(f"Aperture contrast {key} must be finite and positive.")
+
+
+@dataclass
 class PhotometryData:
     """Observed photometric measurements and associated metadata.
 
@@ -82,6 +113,7 @@ class PhotometryData:
     aperture_diameter_arcsec: Sequence[float | None] | None = None
     photometry_method: Sequence[str | None] | None = None
     time_averaged: Sequence[bool] | None = None
+    aperture_contrast: ApertureContrast | None = None
 
     @property
     def time_averaged_mask(self) -> tuple[bool, ...]:
@@ -98,6 +130,9 @@ class PhotometryData:
 
     def validate(self) -> None:
         """Validate array lengths for one photometry payload."""
+        if self.aperture_contrast is not None:
+            self.aperture_contrast = _coerce_dataclass(ApertureContrast, self.aperture_contrast)
+            self.aperture_contrast.validate(self.filter_names)
         n = len(self.filter_names)
         if len(self.fluxes) != n or len(self.errors) != n:
             raise ValueError("Photometry arrays must have the same length as filter_names.")
@@ -1183,6 +1218,10 @@ class FitConfig:
         self.observation.validate()
         if self.photometry is not None:
             self.photometry.validate()
+            if self.photometry.aperture_contrast is not None and not (
+                self.galaxy.fit_host and self.likelihood.use_host_capture_model
+            ):
+                raise ValueError("Aperture contrast requires a fitted host and the host capture model.")
         self.galaxy.validate()
         self.nebular.validate()
         self.agn.validate()

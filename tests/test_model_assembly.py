@@ -1702,3 +1702,97 @@ def test_subset_prediction_samples_spans_all_draws():
     assert JAXSEDFit._subset_prediction_samples(draws, None)["a"].shape == (2000,)
     assert JAXSEDFit._subset_prediction_samples(draws, 5000)["a"].shape == (2000,)
     assert JAXSEDFit._subset_prediction_samples(draws, 0)["a"].shape == (1,)
+
+
+def test_aperture_contrast_matches_independent_aperture_integral():
+    from scipy.special import exp1
+    from jaxsedfit import ApertureContrast
+    from jaxsedfit.context.spectral_data import _seeing_aperture_capture
+    from jaxsedfit.model.aperture import _aperture_contrast_mjy
+
+    data = ApertureContrast("f1", -0.1, 0.02, 0.78, 1.3)
+    scale = np.array([0.4, 1.0, 3.0, 8.0])
+    sigma = 1.5 / np.sqrt(-2.0 * np.log1p(-data.point_source_fraction))
+    aperture = _seeing_aperture_capture(scale, 1.5, sigma * 2.354820045)
+    u = (scale * 2.354820045 / (2.0 * data.psf_fwhm_arcsec))**2
+    psf = 1.0 - u * np.exp(u) * exp1(u)
+    predict = lambda h: _aperture_contrast_mjy(h, 2.5, data)
+    values, gradients = jax.jit(jax.vmap(jax.value_and_grad(predict)))(scale)
+    np.testing.assert_allclose(values, 2.5 * (aperture / data.point_source_fraction - psf), atol=1e-9)
+    assert np.all(np.isfinite(gradients))
+    assert _aperture_contrast_mjy(1.0, 0.0, data) == 0.0
+
+
+@pytest.mark.parametrize("joint", [False, True])
+def test_aperture_contrast_likelihood(monkeypatch, joint):
+    from scipy.stats import t
+    from jaxsedfit import ApertureContrast
+    from jaxsedfit.config import fit_config_from_mapping
+    from jaxsedfit.model.aperture import _aperture_contrast_mjy
+
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False, spectroscopy_enabled=joint, n_wave=256)
+    cfg.likelihood.use_host_capture_model = True
+    cfg.photometry.psf_fwhm_arcsec = [1.5]
+    cfg.observation.apply_mw_deredden = True
+    cfg.observation.ra, cfg.observation.dec = 10.0, 20.0
+    monkeypatch.setattr("jaxsedfit.context.build._get_sfd_query", lambda: lambda coord: 0.04)
+    baseline = build_model_context(cfg)
+    data = ApertureContrast("f1", -0.02, 0.01, 0.73, 1.2)
+    cfg.photometry.aperture_contrast = data
+    cfg = fit_config_from_mapping(cfg.to_dict())
+    assert cfg.photometry.aperture_contrast == data
+    context = build_model_context(cfg)
+    fixed = {"log_host_capture_scale_arcsec": np.log(1.6)}
+    tr = _deterministic_likelihood_trace(context, fixed)
+    old = _deterministic_likelihood_trace(baseline, fixed)
+    assert "aperture_contrast_mjy" not in old
+    np.testing.assert_array_equal(_site(tr, "pred_fluxes"), _site(old, "pred_fluxes"))
+    mw = cfg.photometry.fluxes[0] / context.fluxes[0]
+    assert 0.0 < mw < 1.0
+    pred = _aperture_contrast_mjy(1.6, mw * _site(tr, "host_capture_source_fluxes")[0], data)
+    np.testing.assert_allclose(_site(tr, "aperture_contrast_mjy"), pred)
+    delta = tr["photometry_loglike"]["fn"].log_factor - old["photometry_loglike"]["fn"].log_factor
+    np.testing.assert_allclose(delta, t.logpdf(-0.02, 4, loc=pred, scale=0.01), atol=1e-9)
+
+
+def test_aperture_contrast_validation():
+    from dataclasses import replace
+    from jaxsedfit import ApertureContrast
+
+    cfg = _cfg()
+    data = ApertureContrast("f1", -0.1, 0.02, 0.78, 1.3)
+    cfg.photometry.aperture_contrast = data
+    with pytest.raises(ValueError, match="host capture"):
+        cfg.validate()
+    cfg.likelihood.use_host_capture_model = True
+    for key, value in (("difference_mjy", np.nan), ("scale_mjy", 0.0), ("diameter_arcsec", -1.0),
+                       ("psf_fwhm_arcsec", np.inf), ("point_source_fraction", 1.0), ("filter_name", "missing")):
+        cfg.photometry.aperture_contrast = replace(data, **{key: value})
+        with pytest.raises(ValueError, match="Aperture contrast"):
+            cfg.validate()
+
+
+def test_aperture_contrast_vmap_keeps_each_measurement(monkeypatch):
+    from jaxsedfit import ApertureContrast
+    from jaxsedfit.fitting.batched import BatchedContext, _batch_signature
+
+    _patch_ssp(monkeypatch)
+    contexts = []
+    for values in [(0, 0.01, 0.75, 1.2, 3), (-0.1, 0.02, 0.84, 1.6, 4)]:
+        cfg = _cfg(fit_agn=False, n_wave=128)
+        cfg.likelihood.use_host_capture_model = True
+        cfg.photometry.aperture_contrast = ApertureContrast("f1", *values)
+        contexts.append(build_model_context(cfg))
+    assert _batch_signature(contexts[0].fit_config) == _batch_signature(contexts[1].fit_config)
+    batch = BatchedContext(contexts)
+    arrays, redshift = batch.stack(contexts)
+
+    def terms(ctx):
+        tr = _deterministic_likelihood_trace(ctx)
+        return jnp.stack([tr["aperture_contrast_mjy"]["value"], tr["photometry_loglike"]["fn"].log_factor])
+
+    expected = np.stack([terms(ctx) for ctx in contexts])
+    actual = jax.jit(jax.vmap(lambda a, z: terms(batch.context(a, z))))(arrays, redshift)
+    assert np.all(expected[0] != expected[1])
+    np.testing.assert_allclose(actual, expected, rtol=1e-8)

@@ -11,7 +11,7 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.cosmology import FlatLambdaCDM
 
-from ..config import FitConfig, PhotometryData
+from ..config import ApertureContrast, FitConfig, PhotometryData
 from .bandpasses import (
     _FIXED_LOCAL_LINE_PROJECTION_CACHE,
     _REDSHIFT_PROJECTION_CACHE,
@@ -141,6 +141,8 @@ class ModelContext:
     spec_resolving_power: np.ndarray
     spectral_prior_config: Mapping[str, Any] | None
     mw_ebv: float
+    aperture_contrast: ApertureContrast | None = None
+    contrast_mw_transmission: float = 1.0
     igm_redshift_table_jax: IGMRedshiftTableJax | None = None
     # Whether any spectral pixel is usable, and their rest-frame (min, max) coverage
     # widened by agn.line_coverage_margin_kms (NaN without spectra or for fitted redshift).
@@ -460,6 +462,7 @@ def build_model_context(cfg: FitConfig, spec_pad_to: Sequence[int] | None = None
         redshift_projection_cache_jax = None
 
     mw_ebv = 0.0
+    contrast_mw_transmission = 1.0
     if cfg.observation.apply_mw_deredden and cfg.observation.ra is not None and cfg.observation.dec is not None:
         coord = SkyCoord(cfg.observation.ra * u.deg, cfg.observation.dec * u.deg)
         mw_ebv = float(_get_sfd_query()(coord))
@@ -467,6 +470,9 @@ def build_model_context(cfg: FitConfig, spec_pad_to: Sequence[int] | None = None
             [_mw_band_attenuation_factor(f.work_wave, f.transmission, mw_ebv) for f in loaded_filters],
             dtype=float,
         )
+        if photometry.aperture_contrast is not None:
+            index = list(photometry.filter_names).index(photometry.aperture_contrast.filter_name)
+            contrast_mw_transmission = float(factors[index])
         fluxes = fluxes / np.clip(factors, 1e-12, None)
         errors = errors / np.clip(factors, 1e-12, None)
         if spec_wave_obs.size > 0:
@@ -551,6 +557,8 @@ def build_model_context(cfg: FitConfig, spec_pad_to: Sequence[int] | None = None
         spec_resolving_power=spec_resolving_power,
         spectral_prior_config=spectral_prior_config,
         mw_ebv=mw_ebv,
+        aperture_contrast=photometry.aperture_contrast,
+        contrast_mw_transmission=contrast_mw_transmission,
         igm_redshift_table_jax=igm_redshift_table_jax,
         spec_has_data=bool(spec_wave_obs.size > 0 and np.any(spec_mask)),
         spec_line_coverage_rest=np.asarray(spec_coverage if spec_coverage is not None else (np.nan, np.nan), dtype=float),

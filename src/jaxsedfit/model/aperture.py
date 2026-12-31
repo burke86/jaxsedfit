@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import jax.numpy as jnp
+import numpy as np
 
 
 def _apply_extended_capture(total_flux, extended_flux, capture_fraction):
@@ -123,3 +124,27 @@ def _gaussian_psf_fit_capture_fraction(effective_radius_arcsec, host_size_arcsec
     safe_radius = jnp.where(valid, jnp.clip(effective_radius_arcsec, 1.0e-3, 1.0e6), host_size_arcsec)
     frac = gaussian_psf_fit_response(host_size_arcsec**2 / (2.0 * safe_radius**2))
     return jnp.where(valid, frac, 1.0)
+
+
+def _plummer_quadrature():
+    # A Plummer profile is a mixture of Gaussians with variance R²/(2t),
+    # t ~ Exp(1). Map the half-line to (0, 1) and resolve compact hosts near t=0.
+    nodes, weights = np.polynomial.legendre.leggauss(96)
+    v = (nodes + 1.0) / 2.0
+    t = v**4 / (1.0 - v**4)
+    return t, weights * 2.0 * v**3 * np.exp(-t) / (1.0 - v**4)**2
+
+
+_PLUMMER_T, _PLUMMER_WEIGHTS = _plummer_quadrature()
+
+
+def _aperture_contrast_mjy(host_size_arcsec, observed_host_mjy, measurement):
+    """Predict the difference after the point source cancels in both measurements."""
+    radius2 = (0.5 * measurement.diameter_arcsec)**2
+    c = measurement.point_source_fraction
+    # The aperture image may have been smoothed independently of the PSF fit.
+    sigma2 = -radius2 / (2.0 * jnp.log1p(-c))
+    exponent = -radius2 * _PLUMMER_T / (host_size_arcsec**2 + 2.0 * sigma2 * _PLUMMER_T)
+    aperture = -jnp.expm1(exponent) @ _PLUMMER_WEIGHTS
+    psf = _gaussian_psf_fit_capture_fraction(measurement.psf_fwhm_arcsec * jnp.sqrt(2.0) / 2.354820045, host_size_arcsec)
+    return observed_host_mjy * (aperture / c - psf)

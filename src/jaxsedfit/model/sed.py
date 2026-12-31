@@ -26,7 +26,12 @@ from .agn_variability import (
     _broad_line_responsivity,
     _sample_spectrum_agn_variability,
 )
-from .aperture import _apply_extended_capture, _gaussian_psf_fit_capture_fraction, _host_capture_fraction
+from .aperture import (
+    _aperture_contrast_mjy,
+    _apply_extended_capture,
+    _gaussian_psf_fit_capture_fraction,
+    _host_capture_fraction,
+)
 from .constants import (
     AGN_BOLOMETRIC_CORRECTION_5100,
     BALMER_VEL_KMS_MAX,
@@ -260,6 +265,7 @@ def evaluate_photometric_state(
             has_phot_spatial_scale
             or has_spec_spatial_scale
             or has_missing_partial_photometry_scale
+            or context.aperture_contrast is not None
         )
     )
     skip_coarse_agn_line_grid = bool(
@@ -1986,6 +1992,16 @@ def evaluate_photometric_state(
         joint_chi2_sum / jnp.maximum(joint_n_eff, 1.0e-30),
         jnp.asarray(jnp.nan, dtype=jnp.float64),
     )
+    contrast = context.aperture_contrast
+    if contrast is not None:
+        band = list(cfg.photometry.filter_names).index(contrast.filter_name)
+        prediction = _aperture_contrast_mjy(
+            jnp.exp(log_host_capture_scale_arcsec),
+            host_capture_source_fluxes[band] * context.contrast_mw_transmission,
+            contrast,
+        )
+        numpyro.deterministic("aperture_contrast_mjy", prediction)
+        logl = logl + dist.StudentT(4.0, prediction, contrast.scale_mjy).log_prob(contrast.difference_mjy)
     # Likelihood factor and the recorded outputs.
     if add_likelihood:
         numpyro.factor("photometry_loglike", logl)
@@ -2187,6 +2203,8 @@ def evaluate_photometric_state(
         "joint_n_eff": joint_n_eff,
         "joint_reduced_chi2": joint_reduced_chi2,
     }
+    if contrast is not None:
+        state["aperture_contrast_mjy"] = prediction
     if include_components:
         state.update(
             {
