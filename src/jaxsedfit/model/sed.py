@@ -98,7 +98,7 @@ from .likelihood import (
 )
 from .line_profiles import _line_gaussians
 from .metallicity import _fixed_metallicity_host_basis, _resolve_tied_metallicity
-from .nebular import _build_nebular_components
+from .nebular import _build_nebular_components, _stellar_transmission
 from .photometry import (
     _can_use_fixed_filter_projection,
     _can_use_redshift_filter_projection,
@@ -820,6 +820,7 @@ def evaluate_photometric_state(
         build_line_sed=not skip_coarse_nebular_line_grid,
         shared_zgas=shared_zgas,
     )
+    stellar_rest = host_rest + nebular["absorption_rest"]
     # Birth clouds: the young stars and the nebular emission see an extra screen on top of ebv_gal,
     # applied here so that every later product (photometry, spectra, energy balance) includes it.
     birth_cloud_screen = None
@@ -830,11 +831,15 @@ def evaluate_photometric_state(
         bc_rest = 10 ** (_screen_magnitudes(birth_cloud_screen, rest_wave) / -2.5)
         bc_lines = 10 ** (_screen_magnitudes(birth_cloud_screen, context.nebular_templates_jax.line_wave_a) / -2.5)
         young_rest = _young_host_rest_on_basis(context, host_state, context.host_basis_jax)
+        # Only escaping ionizing light can reach the screens. The non-escaping
+        # fraction includes f_dust, already counted in nebular["dust_luminosity"].
+        if cfg.nebular.enabled:
+            young_rest = young_rest * _stellar_transmission(rest_wave, nebular["f_esc"])
         birth_cloud_dust_luminosity = (
             jnp.trapezoid((young_rest + nebular["continuum_rest"]) * (1.0 - bc_rest), rest_wave)
             + jnp.sum(nebular["line_lumin"] * (1.0 - bc_lines))
         )
-        host_rest = host_rest - young_rest * (1.0 - bc_rest)
+        stellar_rest = stellar_rest - young_rest * (1.0 - bc_rest)
         nebular = {
             **nebular,
             "lines_rest": nebular["lines_rest"] * bc_rest,
@@ -843,7 +848,7 @@ def evaluate_photometric_state(
             "line_lumin": nebular["line_lumin"] * bc_lines,
         }
         numpyro.deterministic("ebv_gal_young_fit", ebv_gal + delta_ebv)
-    host_with_nebular_rest = host_rest + nebular["absorption_rest"] + nebular["emission_rest"]
+    host_with_nebular_rest = stellar_rest + nebular["emission_rest"]
     agn_attenuated_input_rest = disk_rest + feii_rest + line_rest + balmer_rest
     gal_att_rest, agn_attenuated_rest, host_absorbed_rest, dust_luminosity = _apply_biattenuation(
         rest_wave,
@@ -875,7 +880,7 @@ def evaluate_photometric_state(
     attenuation_curve = _attenuation_curve(rest_wave, -1.2, -3.0, 1.2, GRAHSP_BIATTENUATION_BREAK_A)
     gal_att_factor = 10 ** (_screen_magnitudes(host_screen, rest_wave, attenuation_curve) / -2.5)
     agn_att_factor = 10 ** (_screen_magnitudes(agn_screen, rest_wave, attenuation_curve) / -2.5)
-    host_stellar_att_rest = (host_rest + nebular["absorption_rest"]) * gal_att_factor
+    host_stellar_att_rest = stellar_rest * gal_att_factor
     nebular_att_rest = nebular["emission_rest"] * gal_att_factor
     nebular_lines_att_rest = nebular["lines_rest"] * gal_att_factor
     nebular_continuum_att_rest = nebular["continuum_rest"] * gal_att_factor
@@ -1171,13 +1176,6 @@ def evaluate_photometric_state(
             )
             spec_gal_att_factor = 10 ** (_screen_magnitudes(host_screen, spec_rest_wave, spec_att_curve) / -2.5)
             spec_agn_att_factor = 10 ** (_screen_magnitudes(agn_screen, spec_rest_wave, spec_att_curve) / -2.5)
-            spec_nebular_absorption_rest = jnp.interp(
-                spec_rest_wave,
-                rest_wave,
-                nebular["absorption_rest"],
-                left=0.0,
-                right=0.0,
-            )
             # With metallicity and MDF width fixed, the pixel basis is summed over metallicity
             # once at trace time (as on the SED grid); only the age weights vary per call.
             spec_fixed_basis = (
@@ -1202,7 +1200,12 @@ def evaluate_photometric_state(
                 spec_host_intrinsic = _broaden_spectral_host(
                     context, spec_rest_wave, spec_host_intrinsic, gal_v_kms, gal_sigma_kms
                 )
-            spec_host_rest = (spec_host_intrinsic + spec_nebular_absorption_rest) * spec_gal_att_factor
+            # Evaluate the sharp Lyman edge on the pixels themselves. The gas
+            # factor multiplies both old and cloud-attenuated young stars, never
+            # the nebular emission added below.
+            if cfg.nebular.enabled:
+                spec_host_intrinsic = spec_host_intrinsic * _stellar_transmission(spec_rest_wave, nebular["f_esc"])
+            spec_host_rest = spec_host_intrinsic * spec_gal_att_factor
             if cfg.photometry is not None and fit_host and cfg.nebular.enabled:
                 # Host nebular emission, tied to the SFR as on the photometry. Without it, the AGN
                 # narrow lines absorb the host's star-forming lines (spectrum-only fits keep the
