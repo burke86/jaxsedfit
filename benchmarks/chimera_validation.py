@@ -49,32 +49,23 @@ OUTLIER_DEX = 0.5
 # to the prior floor in a bad local minimum), not that the recovery got worse.
 # Such fits count as failed: they stay in the outlier fraction but are left out
 # of the median, NMAD and RMS, so one broken fit cannot dominate a bin's RMS.
-# Genuine residuals of the gated quantities stay below about 4 dex. The attenuated
-# AGN luminosity is exempt (``catastrophic_dex=None``): it is not gated, and for a
-# heavily obscured AGN its residual can genuinely exceed 5 dex.
+# Genuine residuals of the gated quantities stay below about 4 dex.
 CATASTROPHIC_DEX = 5.0
 # Recovered quantities: fitted site, truth column, offset from the site's units to the
 # truth's, and plot. The AGN truth is the injected (QSO-weighted) SDSS DR7 bolometric
-# luminosity; the host truths are COSMOS2015 LePhare medians. The SDSS luminosities are not
-# corrected for reddening, and the Chimera quasar never passed through the host's dust, so the
-# attenuated AGN luminosity is the like-for-like comparison; the dereddened one also corrects
-# for the fitted host and nuclear screens. The luminosity bins are bins of the AGN truth, so
-# each bin spans only 1 dex of it, too little for a least-squares slope (trend_line=False).
+# luminosity; the host truths are COSMOS2015 LePhare medians. The SDSS luminosity is not
+# corrected for quasar reddening, and Chimeras add the quasar without the host screen, so score
+# it with only the fitted nuclear screen. The luminosity bins span only 1 dex of AGN truth.
 QUANTITIES = {
     "log_stellar_mass": dict(
         site="log_stellar_mass", truth="log_stellar_mass_truth", offset=0.0, title="Stellar mass",
         label=r"\log_{10}(M_\star/M_\odot)", plot="chimera_mass_fit_vs_truth.png",
     ),
-    "log_lbol_agn": dict(
-        site="log_agn_bol_luminosity_fit", truth="log_lbol_chimera_truth", offset=7.0,  # W -> erg/s
-        title="AGN bolometric luminosity (dereddened)", label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
-        plot="chimera_lbol_fit_vs_truth.png", trend_line=False,
-    ),
-    "log_lbol_agn_attenuated": dict(
-        site="log_agn_bol_luminosity_attenuated_fit", truth="log_lbol_chimera_truth", offset=7.0,
-        title="AGN bolometric luminosity (attenuated)", label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
-        plot="chimera_lbol_attenuated_fit_vs_truth.png", trend_line=False,
-        catastrophic_dex=None,
+    "log_lbol_agn_nuclear_attenuated": dict(
+        site="log_agn_bol_luminosity_nuclear_attenuated_fit", truth="log_lbol_chimera_truth", offset=7.0,
+        title="AGN bolometric luminosity (nuclear screen only)",
+        label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
+        plot="chimera_lbol_nuclear_attenuated_fit_vs_truth.png", trend_line=False,
     ),
     "log_sfr": dict(
         site="log_sfr_fit", truth="log_sfr_truth", offset=0.0, title="Star formation rate",
@@ -89,8 +80,8 @@ SFR_MIN_LOG_SSFR = -11.0
 SFR_FLOOR_LOG_SSFR = -12.0
 COMMENT_MARKER = "jaxsedfit Chimera validation"
 RUN_TITLES = {"photometry": "Photometry only", "joint": "Photometry + spectra"}
-SHORT_TITLES = {"log_stellar_mass": "M★", "log_lbol_agn": "L<sub>bol</sub> dered.",
-                "log_lbol_agn_attenuated": "L<sub>bol</sub> att.", "log_sfr": "SFR"}
+SHORT_TITLES = {"log_stellar_mass": "M★", "log_lbol_agn_nuclear_attenuated": "L<sub>bol</sub> nuclear att.",
+                "log_sfr": "SFR"}
 
 
 def _bin_label(lo: float, hi: float) -> str:
@@ -475,7 +466,7 @@ def render_report(runs, thresholds, *, sha, baseline=None, baseline_sha=None,
         "AGN log luminosity [erg/s]"
         + ("; change from main in parentheses" if baseline else "")
         + "; ❌ marks a value past its limit. Failed fits (non-finite, or |Δ| > "
-        f"{CATASTROPHIC_DEX:g} dex, except attenuated L<sub>bol</sub>) count as outliers but are left out of the RMS.",
+        f"{CATASTROPHIC_DEX:g} dex) count as outliers but are left out of the RMS.",
     ]
     for name, m in runs.items():
         lines += ["", f"**{RUN_TITLES[name]}**", ""] + _summary_table(
