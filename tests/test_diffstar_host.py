@@ -793,6 +793,7 @@ def test_spectral_feature_reparameterization_uses_sed_agn_flags():
         errors=[0.1],
     )
 
+    cfg.agn.fit_balmer_continuum = False
     assert not _uses_spectral_feature_reparameterization(cfg)
 
     cfg.agn.fit_feii = True
