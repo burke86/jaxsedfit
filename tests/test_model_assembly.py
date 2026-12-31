@@ -469,16 +469,72 @@ def test_untied_stellar_and_nebular_metallicity_can_differ(monkeypatch):
     assert _site(tr, "gal_lgmet_fit") == pytest.approx(np.log10(0.019))
 
 
-def test_default_extinction_priors_continue_below_break(monkeypatch):
-    from jaxsedfit.model.dustlaw import ExtendedLogEBV
+@pytest.mark.parametrize("agn_type", [1, 2, 3])
+def test_default_extinction_priors(monkeypatch, agn_type):
+    from jaxsedfit.model.dustlaw import ExtendedLogEBV, LogHalfStudentT4
 
     _patch_ssp(monkeypatch)
-    tr = _deterministic_trace(build_model_context(_cfg()), _fixed_component_data())
+    cfg = _cfg()
+    cfg.agn.agn_type = agn_type
+    tr = _deterministic_trace(build_model_context(cfg), _fixed_component_data())
     for key in ("log_ebv_gal", "log_ebv_agn"):
         prior = tr[key]["fn"]
-        assert isinstance(prior, ExtendedLogEBV)
+        if agn_type == 1 and key == "log_ebv_agn":
+            assert isinstance(prior, LogHalfStudentT4)
+            assert prior.scale == 0.03
+        else:
+            assert isinstance(prior, ExtendedLogEBV)
         assert np.isfinite(prior.log_prob(np.log(0.001)))
         assert np.isneginf(prior.log_prob(np.log(11.0)))
+
+
+@pytest.mark.parametrize("curve", ["grahsp", "noll2009"])
+def test_type1_agn_has_one_screen_in_sed_and_local_line_projection(monkeypatch, curve):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_balmer_continuum=True)
+    cfg.galaxy.attenuation_curve = curve
+    # Place both native lines inside the photometric band.
+    cfg.agn.emission_line_template.wave = [1850.0, 2050.0]
+    context = build_model_context(cfg)
+    data = _fixed_component_data()
+    baseline = _deterministic_trace(context, data)
+    host = _deterministic_trace(context, {**data, "log_ebv_gal": np.log(0.5)})
+    agn = _deterministic_trace(context, {**data, "log_ebv_agn": np.log(0.5)})
+    for site in (
+        "disk_rest_sed", "feii_rest_sed", "balmer_rest_sed", "line_rest_sed",
+        "disk_fluxes", "line_bl_fluxes", "line_nl_fluxes", "agn_transmission_5100_fit",
+        "log_agn_bol_luminosity_attenuated_fit",
+    ):
+        np.testing.assert_allclose(_site(baseline, site), _site(host, site), atol=0, err_msg=site)
+        assert _site(agn, site).sum() < _site(baseline, site).sum(), site
+    assert _site(host, "torus_rest_sed").sum() < _site(baseline, "torus_rest_sed").sum()
+
+
+@pytest.mark.parametrize("agn_type", [2, 3])
+def test_obscured_agn_still_sees_host_and_nuclear_dust(monkeypatch, agn_type):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg()
+    cfg.agn.agn_type = agn_type
+    context = build_model_context(cfg)
+    data = _fixed_component_data()
+    baseline = _deterministic_trace(context, data)
+    for name in ("log_ebv_gal", "log_ebv_agn"):
+        dusty = _deterministic_trace(context, {**data, name: np.log(0.5)})
+        assert _site(dusty, "agn_transmission_5100_fit") < _site(baseline, "agn_transmission_5100_fit")
+
+
+@pytest.mark.parametrize("log_prior", [False, True])
+def test_type1_reddening_prior_override(monkeypatch, log_prior):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg()
+    name = "log_ebv_agn" if log_prior else "ebv_agn"
+    prior = dist.Normal(-2.0, 0.2) if log_prior else dist.LogNormal(-2.0, 0.2)
+    setattr(cfg.prior_config.agn, name, prior)
+    tr = _deterministic_trace(build_model_context(cfg))
+    assert tr[name]["type"] == "sample"
+    value = _site(tr, name)
+    np.testing.assert_allclose(tr[name]["fn"].log_prob(value), prior.log_prob(value))
+    np.testing.assert_allclose(_site(tr, "ebv_agn"), np.exp(value) if log_prior else value)
 
 
 def test_default_torus_and_agn_feature_priors(monkeypatch):

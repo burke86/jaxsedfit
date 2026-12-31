@@ -110,9 +110,9 @@ The curve is ``[k_Calzetti + D(E_b)] (lambda / 5500 A)^delta``, renormalized so 
 ``ebv_gal`` stays an E(B-V). The bump amplitude is tied to the slope by Kriek &
 Conroy (2013), ``E_b = 0.85 - 1.9 delta``, so the only new parameter is
 ``dust_delta`` (default prior: normal with mean -0.2 and width 0.3, truncated to
-[-0.8, 0.4]; override it with ``cfg.prior_config.host.dust_delta``). AGN light sees
-the host screen through this curve and its own screen, ``ebv_agn``, through the
-GRAHSP curve.
+[-0.8, 0.4]; override it with ``cfg.prior_config.host.dust_delta``). This curve also
+applies to the torus and the host contribution to Type 2 and 3 AGN attenuation.
+The Type 1 disk uses the GRAHSP curve with ``ebv_agn`` alone (see :doc:`agn`).
 
 By default all stars and the nebular emission see the same screen. Young stars and
 their emission lines are usually more reddened, because they are still in their
@@ -125,7 +125,7 @@ so that their total E(B-V) is ``ebv_gal / old_to_young_ebv_ratio``:
    cfg.galaxy.differential_attenuation = True     # default: False
    cfg.galaxy.old_to_young_ebv_ratio = 0.44       # Calzetti et al. (2000)
 
-``ebv_gal`` stays the screen of the older stars, which the AGN also sees; the
+``ebv_gal`` stays the screen of the older stars and the torus. The
 extra absorbed light is added to the dust energy balance. The total E(B-V) of the
 young stars is reported as ``ebv_gal_young_fit``.
 

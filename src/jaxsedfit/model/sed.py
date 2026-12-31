@@ -700,8 +700,8 @@ def evaluate_photometric_state(
         feii_rest = jnp.zeros_like(rest_wave)
         balmer_rest = jnp.zeros_like(rest_wave)
 
-    # Dust: host and nuclear attenuation screens, and host dust emission.
-    from .dustlaw import ExtendedLogEBV
+    # Dust: host and AGN attenuation screens, and host dust emission.
+    from .dustlaw import ExtendedLogEBV, LogHalfStudentT4
 
     dust_prior = ExtendedLogEBV()
     ebv_gal = (
@@ -728,7 +728,7 @@ def evaluate_photometric_state(
                 dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
                 dist.transforms.ExpTransform(),
             ),
-            default_log_distribution=dust_prior,
+            default_log_distribution=LogHalfStudentT4(0.03) if agn_type == 1 else dust_prior,
             default_to_log=True,
         )
         if fit_agn
@@ -740,13 +740,14 @@ def evaluate_photometric_state(
             prior_config, "dust_delta", NOLL_DELTA_PRIOR_LOC, NOLL_DELTA_PRIOR_SCALE, NOLL_DELTA_MIN, NOLL_DELTA_MAX
         )
         numpyro.deterministic("dust_bump_strength", _noll2009_bump_strength(noll_delta))
-    # Screens handed to the line projectors: a bare E(B-V) on the default single
-    # curve, or the host (Noll) plus AGN (GRAHSP) screens.
-    if noll_delta is None:
-        host_screen = ebv_gal
+    # Type 1 ebv_agn already describes the entire line of sight to the disk.
+    # Use the same screens for the integrated SED, line projections and pixels.
+    host_screen = ebv_gal if noll_delta is None else DustScreen(ebv_gal, 0.0, noll_delta)
+    if agn_type == 1:
+        agn_screen = ebv_agn
+    elif noll_delta is None:
         agn_screen = ebv_gal + ebv_agn
     else:
-        host_screen = DustScreen(ebv_gal, 0.0, noll_delta)
         agn_screen = DustScreen(ebv_gal, ebv_agn, noll_delta)
     if cfg.galaxy.use_energy_balance and fit_host and cfg.galaxy.dust_model == "dale2014":
         dust_alpha_low = max(0.75, float(np.min(dust_alpha_grid)))
@@ -863,13 +864,12 @@ def evaluate_photometric_state(
         rest_wave,
         host_with_nebular_rest,
         agn_attenuated_input_rest,
-        ebv_gal,
-        ebv_agn,
+        host_screen,
+        agn_screen,
         -1.2,
         -3.0,
         1.2,
         GRAHSP_BIATTENUATION_BREAK_A,
-        noll_delta=noll_delta,
     )
     if skip_coarse_nebular_line_grid:
         # Narrow lines are generally unresolved by the broadband rest-wave
@@ -901,9 +901,7 @@ def evaluate_photometric_state(
             jnp.interp(2800.0, rest_wave, host_stellar_att_rest),
             host_state["log_stellar_mass"],
         )
-    # The compact torus is seen through the same foreground host screen as
-    # the rest of the source. Its own nuclear obscuration is already encoded
-    # by the torus template, so do not apply the additional AGN E(B-V).
+    # The torus template includes nuclear obscuration and sees only the host screen.
     torus_att_rest = torus_rest * gal_att_factor
     feii_att_rest = feii_rest * agn_att_factor
     line_bl_att_rest = line_bl_rest * agn_att_factor
@@ -2044,7 +2042,7 @@ def evaluate_photometric_state(
     numpyro.deterministic("log_agn_amp_fit", log_agn_amp)
     numpyro.deterministic("log_disk_luminosity_fit", _safe_log10(l_agn_lambda_5100))
     numpyro.deterministic("log_agn_bol_luminosity_fit", _safe_log10(agn_bol_luminosity))
-    # "Dereddened" luminosities correct the AGN for the host and nuclear screens; "attenuated"
+    # "Dereddened" luminosities correct the AGN for line-of-sight attenuation; "attenuated"
     # ones are what an observer would measure from the AGN continuum without that correction.
     agn_transmission_5100 = jnp.interp(5100.0, rest_wave, agn_att_factor)
     agn_nuclear_transmission_5100 = jnp.interp(

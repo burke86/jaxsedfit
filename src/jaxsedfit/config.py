@@ -297,12 +297,12 @@ class GalaxyConfig:
     # Galaxy (host-screen) attenuation curve. "grahsp" (default): the GRAHSP broken power
     # law. "noll2009": Calzetti with a 2175 A bump times (lambda/5500 A)^delta (Noll et al.
     # 2009), the bump strength tied to delta by Kriek & Conroy (2013), so delta (site
-    # "dust_delta") is the one extra parameter; ebv_gal stays an E(B-V). AGN light sees the
-    # host screen through this curve and its own screen (ebv_agn) through the GRAHSP curve.
+    # "dust_delta") is the one extra parameter; ebv_gal stays an E(B-V). The torus and Type
+    # 2/3 AGNs see this host screen. Type 1 disk and native lines use ebv_agn alone.
     attenuation_curve: str = "grahsp"
     # Birth clouds: stars younger than ``nebular.young_age_cut_myr`` and the nebular emission
     # see an extra screen, so their total E(B-V) is ebv_gal / old_to_young_ebv_ratio; ebv_gal
-    # stays the screen of the older stars (and the host screen seen by the AGN). 0.44 is the
+    # stays the screen of the older stars and torus. 0.44 is the
     # Calzetti et al. (2000) stellar-to-gas ratio.
     differential_attenuation: bool = False
     old_to_young_ebv_ratio: float = 0.44
@@ -930,6 +930,7 @@ class AGNPriorConfig:
     log_hot_width: Any | None = None
     hot_fcov: Any | None = None
     log_hot_fcov: Any | None = None
+    # Total line-of-sight reddening for Type 1, additional nuclear reddening for Types 2/3.
     ebv_agn: Any | None = None
     log_ebv_agn: Any | None = None
     broad_lines_strength: Any | None = None

@@ -354,8 +354,8 @@ An explicit stellar mass distribution changes only the mass prior.
    * - ``pl_cutoff``
      - Fixed at 10\ :sup:`5` Å
    * - ``ebv_agn``
-     - Constant density in E(B−V) below 0.01 mag, then proportional to 1/E up to 10 mag (in addition to ``ebv_gal``; see
-       :doc:`agn`)
+     - Type 1 total reddening follows a half Student t with 4 degrees of freedom and scale 0.03 mag, truncated at 3 mag.
+       Types 2 and 3 use the same prior as ``ebv_gal`` for additional nuclear reddening. See :doc:`agn`.
    * - ``fcov``
      - Uniform from 0.05 to 0.95
    * - ``si``

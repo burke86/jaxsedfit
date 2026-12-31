@@ -11,7 +11,7 @@ from jaxsedfit.model.constants import GRAHSP_BIATTENUATION_BREAK_A
 from jaxsedfit.model.dust import _attenuation_curve
 from jaxsedfit.model.sed import grahsp_photometric_model
 from jaxsedfit.model.stellar import _build_host_state
-from test_model_assembly import _cfg, _fixed_component_data, _patch_ssp
+from test_model_assembly import _cfg, _fixed_component_data, _patch_ssp, _site
 
 
 def _trace(context, data, components=False):
