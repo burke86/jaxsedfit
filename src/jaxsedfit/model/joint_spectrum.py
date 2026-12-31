@@ -281,10 +281,12 @@ def _spectral_nebular_emission_rest(context, spec_rest_wave, nebular, gal_v_kms)
     line_wave_rest = context.nebular_templates_jax.line_wave_a
     line_lumin = nebular["line_lumin"]
     keep = _nebular_lines_reaching_spectrum(context, sigma_inst_ln)
-    if keep is not None:
-        line_wave_rest = jnp.asarray(np.asarray(line_wave_rest)[keep])
-        line_lumin = line_lumin[keep]
+    # Shift before selecting so the velocity gradient sums over the same
+    # line indices (including zeros) with and without coverage pruning.
     log_line_wave = jnp.log(line_wave_rest) + jnp.log1p(gal_v_kms / C_KMS)
+    if keep is not None:
+        log_line_wave = log_line_wave[keep]
+        line_lumin = line_lumin[keep]
     sigma_ln = nebular["lines_width"] / (2.354820045 * C_KMS)
     if sigma_inst_ln is not None:
         sigma_ln = jnp.sqrt(sigma_ln**2 + jnp.asarray(sigma_inst_ln) ** 2)
