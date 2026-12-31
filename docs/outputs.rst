@@ -72,12 +72,6 @@ Host galaxy and star formation
    * - ``stellar_escaping_uv_specific_rate_gyr_inv``
      - Gyr⁻¹
      - Escaping UV rate proxy at 2800 Å for a type 1 quasar host.
-   * - ``stellar_to_nuclear_disk_uv_log_ratio``
-     - ln(ratio)
-     - Log ratio of escaping stellar to disk luminosity densities at 2800 Å.
-   * - ``stellar_uv_fraction_of_stellar_and_disk``
-     - fraction
-     - Stellar share of those two continua before aperture losses.
    * - ``formed_stellar_mass``
      - Msun
      - Total mass formed before stellar mass loss.

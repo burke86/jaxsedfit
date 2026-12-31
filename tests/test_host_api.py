@@ -159,4 +159,3 @@ def test_public_host_api_keeps_nonquasar_stellar_mass_prior():
     assert isinstance(prior, numpyro.distributions.StudentT)
     np.testing.assert_allclose([prior.df, prior.loc, prior.scale], [5.0, 10.0, 2.0])
     assert "stellar_escaping_uv_specific_rate_prior" not in tr
-    assert "stellar_to_nuclear_disk_uv_ratio_prior" not in tr

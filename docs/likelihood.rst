@@ -286,7 +286,7 @@ marked "fixed" is not fitted unless you give it a prior.
      - Default prior
    * - ``log_stellar_mass``
      - For type 1 quasar hosts, Normal with mean 10.8 and standard deviation
-       0.5, together with the smooth UV weights described below. For other
+       0.5, together with the smooth UV weight described below. For other
        galaxies, Student-t with 5 degrees of freedom, center 10 and scale 2 (log10 M\ :sub:`☉`)
    * - ``log_sfh_age_gyr``
      - Log-uniform from 10\ :sup:`-0.8` Gyr (about 160 Myr) to 10 Gyr or the age of
@@ -319,22 +319,19 @@ marked "fixed" is not fitted unless you give it a prior.
 **Quasar host light.** When fitting a host together with a type 1 AGN, the
 model downweights solutions in which the stellar population supplies unusually
 strong escaping UV light. At rest-frame 2800 Å define
-:math:`U=\lambda L_{\lambda,\star}/L_\odot` and
-:math:`r=L_{\lambda,\star}/L_{\lambda,\mathrm{disk}}`. Both continua include their
-dust screens. They exclude nebular light, lines, torus emission, aperture
+:math:`U=\lambda L_{\lambda,\star}/L_\odot` using the stellar continuum
+after dust attenuation. This excludes nebular light, emission lines, aperture
 losses and intergalactic absorption. The internal grid must cover 2800 Å.
 
 .. math::
 
    q = 3.3 \times 1.09\times10^{-10} \times 10^9\,
        \frac{U}{M_\star/M_\odot}\;\mathrm{Gyr}^{-1},\qquad
-   \ln w = -\frac{q}{0.30\,\mathrm{Gyr}^{-1}}
-           -\ln\!\left[1+\left(\frac{r}{0.25}\right)^2\right].
+   \ln w = -\frac{q}{0.60\,\mathrm{Gyr}^{-1}}.
 
-The first term uses escaping UV per surviving stellar mass as a proxy for
-unobscured specific star formation. The second halves the weight when stars
-supply 20% of the combined stellar and disk UV. Both terms are smooth and
-enter once per source, regardless of the number of spectra or filters.
+Escaping UV per unit surviving stellar mass serves as a proxy for unobscured
+specific star formation. This weight enters once per source, regardless of
+the number of spectra or filters.
 An explicit stellar mass distribution changes only the mass prior.
 
 .. list-table:: AGN continuum and torus
