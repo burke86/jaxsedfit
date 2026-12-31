@@ -407,3 +407,20 @@ def test_load_from_samples_requires_unique_posterior_file(monkeypatch, tmp_path)
 
     with pytest.raises(FileNotFoundError, match="Multiple"):
         JAXSEDFit.load(tmp_path)
+
+
+def test_old_sdss_posterior_without_width_preserves_stored_predictions(monkeypatch, tmp_path):
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.03))
+    cfg = _minimal_config()
+    cfg.photometry.filter_names[0] = cfg.filters.curves[0].name = "g_sdss"
+    fitter = JAXSEDFit(cfg)
+    fitter.samples = {"log_stellar_mass": np.array([10.0, 10.2])}
+    saved_path = fitter.save(tmp_path)
+    stored = np.array([[1.1], [1.2]])
+    with h5py.File(saved_path, "a") as h5f:
+        h5f.create_group("predictive").create_dataset("pred_fluxes", data=stored)
+    loaded = JAXSEDFit.load(saved_path)
+    assert "s_sdss" not in loaded.samples
+    np.testing.assert_array_equal(loaded.predict()["pred_fluxes"], stored)
+    with pytest.raises(ValueError, match="posterior lacks the SDSS photometric width"):
+        loaded.predict(max_draws=1)

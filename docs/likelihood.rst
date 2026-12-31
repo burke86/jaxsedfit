@@ -150,7 +150,9 @@ a normal prior with mean 0.05 and standard deviation 0.02, truncated below
 at zero, and multiplies the total model flux. Other variance terms remain
 unchanged. The likelihood includes the normalization for the fitted scale,
 and chi-square and residuals use the same SDSS variance. Use these
-identifiers for means.
+identifiers for means. Older posterior bundles without ``s_sdss`` can still
+expose saved predictive products. Regenerating from those older samples requires
+the original fitted model, so a prior draw cannot enter an archived fit.
 
 The variance terms in `Full likelihood`_:
 
