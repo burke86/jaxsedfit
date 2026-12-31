@@ -52,7 +52,7 @@ python benchmarks/chimera_validation.py make-sample \
   --cosmos2015-catalog <path to COSMOS2015_Laigle+.fits>
 ```
 
-`.github/workflows/chimera-validation.yml` runs the photometry-only and joint fits in parallel on pull requests that touch `src/`, on pushes to main and on manual dispatch, then one report job writes a single PR comment and gates on the limits. Runs on main store their `metrics.json` and plots under `main/` on the `chimera-validation-plots` branch; pull requests show their change from those. For pull requests from branches of this repository the plots go under `pr-<number>/<sha>/` on the same branch so the comment can embed them.
+`.github/workflows/chimera-validation.yml` runs the photometry-only and joint fits in parallel on pull requests that touch `src/`, on pushes to main and on manual dispatch, then one report job writes a single PR comment and gates on the limits. Runs on main store their `metrics.json` and plots under `main/` on the `chimera-validation-plots` branch; pull requests show their change from those. On pull requests the report job uploads the report and plots as the `chimera-report` artifact. `.github/workflows/publish-chimera-validation.yml` then stores the plots under `pr-<number>/<sha>/` on the same branch, so the comment can embed them, and posts or updates the PR comment. This works for pull requests from forks too, and also when the thresholds fail.
 
 ### Joint photometry + spectra
 

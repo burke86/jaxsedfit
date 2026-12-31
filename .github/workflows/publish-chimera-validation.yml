@@ -1,0 +1,106 @@
+# Posts the Chimera validation report on a pull request. It is triggered after
+# the "Chimera validation" workflow completes, so the pull_request workflow can
+# keep a read-only token and pull requests from forks still get the comment.
+# This workflow never checks out or runs the pull request's code. It only copies
+# PNG and JSON files from the chimera-report artifact to the
+# chimera-validation-plots branch and posts report.md as the comment.
+name: Publish Chimera validation comment to PR
+
+on:
+  workflow_run:
+    workflows: ["Chimera validation"]
+    types: [completed]
+
+# One publisher at a time, so pushes to the plots branch do not race.
+concurrency:
+  group: publish-chimera-validation
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Also on failure: a failed threshold gate should still show its report.
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.conclusion != 'skipped'
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      PLOT_BRANCH: chimera-validation-plots
+
+    steps:
+      - name: Download the report
+        uses: actions/download-artifact@v4
+        with:
+          name: chimera-report
+          path: chimera-report
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check the PR number against the run's commit
+        id: pr
+        run: |
+          pr="$(cat chimera-report/pr)"
+          if ! [[ "${pr}" =~ ^[0-9]+$ ]]; then
+            echo "The artifact's PR number is not a number."
+            exit 1
+          fi
+          head_sha="$(gh api "repos/${REPO}/pulls/${pr}" --jq .head.sha)"
+          if [ "${head_sha}" != "${SHA}" ]; then
+            echo "PR #${pr} is at ${head_sha}, not at the run's commit ${SHA}. A newer run will comment."
+            exit 0
+          fi
+          echo "pr=${pr}" >> "${GITHUB_OUTPUT}"
+
+      - name: Store the plots
+        if: steps.pr.outputs.pr != ''
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+        run: |
+          dest="pr-${PR}/${SHA}"
+          for attempt in 1 2 3; do
+            rm -rf plots
+            git init -q plots
+            git -C plots remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+            if git -C plots fetch -q --depth 1 origin "${PLOT_BRANCH}"; then
+              git -C plots checkout -q -b "${PLOT_BRANCH}" FETCH_HEAD
+            else
+              git -C plots checkout -q --orphan "${PLOT_BRANCH}"
+            fi
+            for run in photometry joint; do
+              src="chimera-report/plots/${run}"
+              [ -d "${src}" ] || continue
+              rm -rf "plots/${dest}/${run}" && mkdir -p "plots/${dest}/${run}"
+              # Regular files only, so a symlink in the artifact cannot pull in other files.
+              find "${src}" -maxdepth 1 -type f \( -name '*.png' -o -name 'metrics.json' \) \
+                -exec cp {} "plots/${dest}/${run}/" \;
+            done
+            git -C plots add -A
+            git -C plots -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Chimera validation for ${dest} (${SHA::7})" || exit 0
+            git -C plots push -q origin "${PLOT_BRANCH}" && exit 0
+            echo "Push failed (attempt ${attempt}), retrying."
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - name: Create or update the PR comment
+        if: steps.pr.outputs.pr != ''
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+        run: |
+          marker="jaxsedfit Chimera validation"
+          comment_id="$(gh api "repos/${REPO}/issues/${PR}/comments" --paginate \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\")))][0].id // empty")"
+          if [ -n "${comment_id}" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${comment_id}" -F body=@chimera-report/report.md > /dev/null
+          else
+            gh pr comment "${PR}" --repo "${REPO}" --body-file chimera-report/report.md
+          fi

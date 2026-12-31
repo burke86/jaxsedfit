@@ -126,9 +126,9 @@ by the point-source capture. With ``"aperture"`` (flux inside the aperture, no l
 correction), :math:`\eta_{\rm pt} = 1 - \exp(-a^2 / 2\sigma^2)` for aperture radius
 :math:`a` and seeing width :math:`\sigma`.
 
-**Continuum tilt.** ``cfg.agn.fit_spectrum_tilt = True`` (off by default; also set
-by ``SpectrumConfig(polynomial_tilt_enabled=True)``) multiplies the stellar and AGN
-continuum of the spectra by a power law in wavelength,
+**Spectral calibration.** The default spectral tilt applies one power law
+to the entire spectrum, including stellar and AGN continua, emission lines,
+Fe II and Balmer emission.
 
 .. math::
 
@@ -137,11 +137,9 @@ continuum of the spectra by a power law in wavelength,
 
 where :math:`\lambda_{\rm pivot}` is the median observed wavelength of the spectra.
 It absorbs a smooth error in the spectrum's flux-calibration slope, such as from
-differential slit losses, without changing the photometry. One tilt is shared by all
-spectra; the emission lines, Fe II and the Balmer continuum are not tilted. The
-output is ``spectral_continuum_tilt``. Leave it off unless the spectrum's shape is
-known to be unreliable: it is partly degenerate with the dust attenuation and the
-AGN continuum slope.
+differential slit losses, without changing the photometry. All spectra share the tilt
+(``spectral_continuum_tilt``). It is partly degenerate with dust attenuation
+and the AGN continuum slope.
 
 Lines at the edges of the spectrum, in gaps and in masks
 --------------------------------------------------------

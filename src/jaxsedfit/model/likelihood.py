@@ -9,6 +9,9 @@ import numpyro.distributions as dist
 from .agn_variability import _agn_variability_nev
 
 
+SDSS_MEAN_FILTERS = frozenset(f"{band}_sdss" for band in "ugriz")
+
+
 def _chi2_upper_limit(obs_fluxes, model_fluxes, total_variance):
     """Return the one-sided chi-square contribution for upper limits.
 
@@ -48,6 +51,8 @@ def photometric_loglike(
     agn_systematics_width=0.0,
     return_diagnostics=False,
     variability_component=None,
+    filter_names=(),
+    s_sdss=None,
 ):
     """Evaluate the broadband photometric log-likelihood for one model state.
 
@@ -102,6 +107,10 @@ def photometric_loglike(
     variability_component : jax.Array, optional
         Band fluxes whose square, times the normalized excess variance, gives the
         variability variance. Defaults to ``agn_component`` (the legacy gray term).
+    filter_names : sequence of str
+        Ordered filter identifiers for identifying SDSS mean fluxes.
+    s_sdss : float or jax.Array, optional
+        Fitted fractional total-flux error, required for SDSS mean fluxes.
     """
     pred_fluxes = jnp.asarray(pred_fluxes, dtype=jnp.float64)
     obs_fluxes = jnp.asarray(obs_fluxes, dtype=jnp.float64)
@@ -140,7 +149,21 @@ def photometric_loglike(
     # Model-uncertainty terms scale with the model flux, as in GRAHSP
     # (dualsampler.chi2_with_norm: sys_variance = (sys_error * model_fluxes)**2).
     # The AGN-template mismatch is an independent contribution.
-    sys_variance = (systematics_width * pred_fluxes) ** 2 + (agn_systematics_width * agn_component) ** 2
+    total_width = systematics_width
+    agn_width = agn_systematics_width
+    if len(filter_names):
+        if len(filter_names) != pred_fluxes.shape[-1]:
+            raise ValueError("filter_names must match the photometric band count")
+        sdss_bands = [name in SDSS_MEAN_FILTERS for name in filter_names]
+        if any(sdss_bands):
+            if s_sdss is None:
+                raise ValueError("s_sdss is required for SDSS mean photometry")
+            # The mean-flux floor accounts for epoch scatter in these bands.
+            mean = jnp.asarray(sdss_bands)
+            total_width = jnp.where(mean, s_sdss, systematics_width)
+            agn_width = jnp.where(mean, 0.0, agn_systematics_width)
+            var_variance = jnp.where(mean, 0.0, var_variance)
+    sys_variance = (total_width * pred_fluxes) ** 2 + (agn_width * agn_component) ** 2
     if nebular_line_component is not None:
         nebular_line_component = jnp.nan_to_num(nebular_line_component, nan=0.0, posinf=1.0e30, neginf=-1.0e30)
         nebular_line_sigma = jnp.expm1(
@@ -218,6 +241,7 @@ def photometric_loglike(
         "chi2": chi2,
         "n_eff": n_eff,
         "reduced_chi2": reduced_chi2,
+        "sigma_total": scale,
     }
 
 

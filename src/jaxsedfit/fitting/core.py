@@ -1045,6 +1045,8 @@ class JAXSEDFit:
             "log_agn_bol_luminosity_attenuated_fit",
             "agn_variability_nev",
             "agn_systematics_width",
+            "s_sdss",
+            "photometry_sigma_total",
             "host_total_fluxes",
             "host_capture_source_fluxes",
             "agn_narrow_line_fluxes_total",

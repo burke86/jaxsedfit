@@ -92,6 +92,7 @@ from .joint_spectrum import (
     _spectrum_continuum_log_pivot,
 )
 from .likelihood import (
+    SDSS_MEAN_FILTERS,
     _sample_spectral_jitter_variance,
     photometric_loglike,
     reference_spectroscopic_chi2,
@@ -693,6 +694,9 @@ def evaluate_photometric_state(
         balmer_rest = jnp.zeros_like(rest_wave)
 
     # Dust: host and nuclear attenuation screens, and host dust emission.
+    from .dustlaw import ExtendedLogEBV
+
+    dust_prior = ExtendedLogEBV()
     ebv_gal = (
         _sample_positive_distribution(
             prior_config,
@@ -702,7 +706,7 @@ def evaluate_photometric_state(
                 dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
                 dist.transforms.ExpTransform(),
             ),
-            default_log_distribution=dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
+            default_log_distribution=dust_prior,
             default_to_log=True,
         )
         if fit_host
@@ -717,7 +721,7 @@ def evaluate_photometric_state(
                 dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
                 dist.transforms.ExpTransform(),
             ),
-            default_log_distribution=dist.Uniform(np.log(GRAHSP_EBV_MIN), np.log(GRAHSP_EBV_MAX)),
+            default_log_distribution=dust_prior,
             default_to_log=True,
         )
         if fit_agn
@@ -1237,6 +1241,8 @@ def evaluate_photometric_state(
                 GRAHSP_SI_ABS_WIDTH_A,
                 agn_amp,
             )
+            # As on the SED grid (torus_att_rest), the torus sits behind the host screen.
+            spec_torus_rest = spec_torus_rest * spec_gal_att_factor
             spec_denom = (
                 4.0
                 * jnp.pi
@@ -1936,6 +1942,9 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
+    filter_names = cfg.photometry.filter_names if cfg.photometry is not None else ()
+    has_sdss = any(name in SDSS_MEAN_FILTERS for name in filter_names)
+    s_sdss = numpyro.sample("s_sdss", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if has_sdss else None
     # Keep the same bands, errors and component fluxes in both evaluations.
     photometry_inputs = dict(
         pred_fluxes=pred_fluxes,
@@ -1953,17 +1962,25 @@ def evaluate_photometric_state(
         attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
         transmitted_fraction=trans_fluxes,
         lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
+        filter_names=filter_names,
+        s_sdss=s_sdss,
         filter_wavelength=filter_wavelength,
         redshift=redshift,
         nebular_line_component=local_nebular_line_fluxes,
         local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
     )
-    logl = photometric_loglike(
+    fitted = photometric_loglike(
         **photometry_inputs,
         systematics_width=systematics_width,
         agn_systematics_width=agn_systematics_width,
+        return_diagnostics=has_sdss,
     )
-    # Only the widths change for the fixed reference diagnostic.
+    if has_sdss:
+        logl, fitted_diagnostics = fitted
+        numpyro.deterministic("photometry_sigma_total", fitted_diagnostics["sigma_total"])
+    else:
+        logl = fitted
+    # Only non-SDSS systematic and AGN widths change for the reference diagnostic.
     _, sed_chi2_diagnostics = photometric_loglike(
         **photometry_inputs,
         systematics_width=jnp.asarray(float(cfg.likelihood.reference_photometry_floor), dtype=jnp.float64),

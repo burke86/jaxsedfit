@@ -87,14 +87,17 @@ with :math:`w_{\rm ref,spec}` = ``reference_spectrum_floor`` (0.08), summed over
 every valid pixel with equal weight. Photometry keeps the same variance
 terms with the systematic and AGN widths fixed to
 ``reference_photometry_floor`` (0.10) and ``reference_agn_floor`` (0.15).
+The SDSS mean-photometry bands instead use the same fitted ``s_sdss``
+width as the likelihood, with no extra AGN width or variability term.
 The joint reduced statistic divides the sum of both chi-squares by the
 total count of detections and valid pixels.
 
 The standard chi-square fields now use these definitions. Reassess quality
 thresholds derived from older fits that used fitted noise widths.
 
-The AGN floor multiplies the modeled AGN band flux whenever the AGN is
-fitted, even if the likelihood uses no extra AGN variance.
+The reference AGN floor multiplies the modeled AGN band flux outside the
+SDSS mean-photometry bands whenever the AGN is fitted, even if the
+likelihood uses no extra AGN variance.
 
 Calibration and error-model terms
 ---------------------------------
@@ -135,9 +138,9 @@ describe each one.
      - Gray scale factor per spectrum
      - on with photometry
      - :doc:`spectroscopy`
-   * - Continuum tilt
-     - Power-law correction to the spectral continuum's slope
-     - off
+   * - Spectral tilt
+     - Power-law calibration of all spectral components
+     - on
      - :doc:`spectroscopy`
    * - Instrumental resolution
      - Line-spread function of each spectrum
@@ -160,6 +163,15 @@ The default Student-t likelihood (5 degrees of freedom) is more tolerant of outl
 catalog points than a Gaussian. Upper limits (``is_upper_limit``) use a one-sided
 likelihood. With the host-capture model, the data are compared with the
 aperture-captured model flux (see :doc:`photometry`).
+
+The five SDSS mean fluxes (u_sdss through z_sdss) retain catalog errors
+and use a shared fitted fractional width, ``s_sdss``, in place of the
+systematic width, AGN mismatch and single-epoch variability. This width has
+a normal prior with mean 0.05 and standard deviation 0.02, truncated below
+at zero, and multiplies the total model flux. Other variance terms remain
+unchanged. The likelihood includes the normalization for the fitted scale,
+and chi-square and residuals use the same SDSS variance. Use these
+identifiers for means.
 
 The variance terms in `Full likelihood`_:
 
@@ -284,7 +296,7 @@ marked "fixed" is not fitted unless you give it a prior.
      - Fixed at ``galaxy.stellar_metallicity`` (0.019) and
        ``galaxy.stellar_metallicity_scatter`` (0)
    * - ``ebv_gal``
-     - Log-uniform from 0.01 to 10 mag
+     - Constant density in E(B−V) below 0.01 mag, then proportional to 1/E up to 10 mag
    * - ``dust_delta`` (``attenuation_curve="noll2009"``)
      - Normal(−0.2, 0.3) truncated to [−0.8, 0.4]
    * - ``dust_alpha`` (Dale et al. 2014 dust)
@@ -316,7 +328,7 @@ marked "fixed" is not fitted unless you give it a prior.
    * - ``pl_cutoff``
      - Fixed at 10\ :sup:`5` Å
    * - ``ebv_agn``
-     - Log-uniform from 0.01 to 10 mag (in addition to ``ebv_gal``; see
+     - Constant density in E(B−V) below 0.01 mag, then proportional to 1/E up to 10 mag (in addition to ``ebv_gal``; see
        :doc:`agn`)
    * - ``fcov``
      - Uniform from 0.05 to 0.95

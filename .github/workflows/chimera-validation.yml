@@ -11,8 +11,10 @@ name: Chimera validation
 # with the change from main's last run, and the plots behind a fold. It fails if
 # any bin is past its limit in benchmarks/chimera_validation_thresholds.json.
 # Runs on main store their metrics on the chimera-validation-plots branch as the
-# baseline for PRs. Pull requests from forks get a read-only token, so they only
-# get the job summary and artifacts.
+# baseline for PRs. On pull requests the report job only uploads the report and
+# plots as the chimera-report artifact. publish-chimera-validation.yml then
+# stores the plots and posts the comment with a write token, so pull requests
+# from forks get the comment too.
 
 on:
   pull_request:
@@ -38,7 +40,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: chimera-validation-${{ github.event.pull_request.number || github.ref }}
@@ -198,7 +199,6 @@ jobs:
           path: results
 
       - name: Check out the plots branch
-        if: env.SAME_REPO == 'true'
         run: |
           git init -q plots && cd plots
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
@@ -213,7 +213,7 @@ jobs:
         run: |
           image_base_url=""
           baseline=""
-          if [ "${SAME_REPO}" = "true" ] && [ -n "${PR}" ]; then
+          if [ -n "${PR}" ]; then
             image_base_url="https://raw.githubusercontent.com/${{ github.repository }}/${PLOT_BRANCH}/pr-${PR}/${SHA}"
             [ -d plots/main ] && baseline="plots/main"
           fi
@@ -228,10 +228,10 @@ jobs:
           cat report.md >> "${GITHUB_STEP_SUMMARY}"
           echo "status=${status}" >> "${GITHUB_OUTPUT}"
 
-      - name: Store plots, and main's metrics as the PR baseline
-        if: env.SAME_REPO == 'true'
+      - name: Store main's plots and metrics as the PR baseline
+        if: env.SAME_REPO == 'true' && github.event_name != 'pull_request'
         run: |
-          if [ -n "${PR}" ]; then dest="pr-${PR}/${SHA}"; else dest="main"; fi
+          dest="main"
           for run in photometry joint; do
             [ -d "results/chimera-${run}" ] || continue
             rm -rf "plots/${dest}/${run}" && mkdir -p "plots/${dest}/${run}"
@@ -243,17 +243,25 @@ jobs:
             commit -q -m "Chimera validation for ${dest} (${SHA::7})" || exit 0
           git push -q origin "${PLOT_BRANCH}"
 
-      - name: Create or update the PR comment
-        if: env.SAME_REPO == 'true' && github.event_name == 'pull_request'
+      - name: Collect the report and plots for the PR comment
+        if: github.event_name == 'pull_request'
         run: |
-          marker="jaxsedfit Chimera validation"
-          comment_id="$(gh api "repos/${{ github.repository }}/issues/${PR}/comments" --paginate \
-            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${marker}\")))][0].id // empty")"
-          if [ -n "${comment_id}" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/${comment_id}" -F body=@report.md > /dev/null
-          else
-            gh pr comment "${PR}" --repo "${{ github.repository }}" --body-file report.md
-          fi
+          mkdir -p chimera-report
+          cp report.md chimera-report/report.md
+          printf "%s" "${PR}" > chimera-report/pr
+          for run in photometry joint; do
+            [ -d "results/chimera-${run}" ] || continue
+            mkdir -p "chimera-report/plots/${run}"
+            cp results/chimera-${run}/*.png results/chimera-${run}/metrics.json "chimera-report/plots/${run}/" 2>/dev/null || true
+          done
+
+      # publish-chimera-validation.yml picks this up when the workflow finishes.
+      - name: Upload the report for the PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chimera-report
+          path: chimera-report/
 
       - name: Gate on the thresholds
         run: |

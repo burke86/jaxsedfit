@@ -410,3 +410,20 @@ def test_fit_and_reference_share_photometric_inputs(_fake_ssp, monkeypatch):
     assert fit.keys() - widths == reference.keys() - widths
     for key in fit.keys() - widths:
         np.testing.assert_array_equal(fit[key], reference[key], err_msg=key)
+
+
+@pytest.mark.parametrize("width", [0.03, 0.07])
+def test_reference_uses_same_fitted_sdss_width(_fake_ssp, width):
+    cfg = _agn_scale_cfg(fit_host=False)
+    cfg.photometry.filter_names[0] = cfg.filters.curves[0].name = "g_sdss"
+    context = build_model_context(cfg)
+    latents = _agn_latents(context, s_sdss=width)
+    tr = _trace(context, latents)
+    pred = np.asarray(tr["pred_fluxes"]["value"])
+    agn = np.asarray(tr["variable_agn_fluxes"]["value"])
+    variance = np.square(cfg.photometry.errors) + (0.10 * pred)**2 + (0.15 * agn)**2
+    variance[0] = cfg.photometry.errors[0]**2 + (width * pred[0])**2
+    expected = np.sum(np.square(np.asarray(cfg.photometry.fluxes) - pred) / variance)
+    assert _v(tr, "sed_chi2") == pytest.approx(expected, rel=1e-10)
+    fitted_sigma = np.asarray(tr["photometry_sigma_total"]["value"])
+    assert fitted_sigma[0]**2 == pytest.approx(variance[0], rel=1e-10)
