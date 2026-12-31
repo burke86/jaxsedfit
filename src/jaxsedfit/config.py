@@ -521,10 +521,6 @@ class LikelihoodConfig:
     # (it only feeds the local-line photometry; the continuum projection cache already holds
     # the IGM). 0 evaluates the exact model every step.
     igm_redshift_table_n_grid: int = 2048
-    # Reported chi-square uses fixed widths independently of the fitted noise.
-    reference_spectrum_floor: float = 0.08
-    reference_photometry_floor: float = 0.10
-    reference_agn_floor: float = 0.15
     spectrum_student_t_df: float = 5.0
     fit_spectrum_scale: bool | None = None
     spectrum_scale_prior_sigma_dex: float = 0.1

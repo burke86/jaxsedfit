@@ -28,6 +28,18 @@ def _chi2_upper_limit(obs_fluxes, model_fluxes, total_variance):
     return -2.0 * jnp.log(0.5 * (1.0 + jax.scipy.special.erf(z)) + 1e-300)
 
 
+def _residual_statistics(obs, model, scale, valid):
+    """Use the same valid measurements and scales as the likelihood."""
+    count = jnp.sum(valid.astype(jnp.float64))
+    residual = jnp.where(valid, obs - model, 0.0) / jnp.where(valid, scale, 1.0)
+    fitted = jnp.where(count > 0, jnp.sum(residual**2), jnp.nan)
+    return {
+        "chi2": fitted,
+        "n_eff": count,
+        "reduced_chi2": fitted / jnp.maximum(count, 1.0),
+    }
+
+
 def photometric_loglike(
     pred_fluxes,
     obs_fluxes,
@@ -222,25 +234,9 @@ def photometric_loglike(
     if not return_diagnostics:
         return loglike
 
-    chi2_mask = jnp.asarray(data_mask, dtype=bool) & input_valid & auxiliary_valid & variance_valid
-    n_eff = jnp.sum(chi2_mask.astype(jnp.float64))
-    chi2_sum = jnp.sum(
-        jnp.where(
-            chi2_mask,
-            (obs_fluxes - pred_fluxes) ** 2 / jnp.maximum(total_variance, 1.0e-60),
-            0.0,
-        )
-    )
-    chi2 = jnp.where(n_eff > 0.0, chi2_sum, jnp.asarray(jnp.nan, dtype=jnp.float64))
-    reduced_chi2 = jnp.where(
-        n_eff > 0.0,
-        chi2_sum / jnp.maximum(n_eff, 1.0),
-        jnp.asarray(jnp.nan, dtype=jnp.float64),
-    )
+    chi2_mask = jnp.asarray(data_mask, dtype=bool) & ~jnp.asarray(upper_limits, dtype=bool) & input_valid & auxiliary_valid & variance_valid
     return loglike, {
-        "chi2": chi2,
-        "n_eff": n_eff,
-        "reduced_chi2": reduced_chi2,
+        **_residual_statistics(obs_fluxes, pred_fluxes, scale, chi2_mask),
         "sigma_total": scale,
     }
 
@@ -290,45 +286,6 @@ def _sample_spectral_jitter_variance(prior_config, pred_fluxes, feii_fluxes, obs
         + (frac_fe_jitter * jnp.abs(feii_fluxes)) ** 2
         + add_jitter**2
     )
-
-
-def reference_spectroscopic_chi2(pred_fluxes, obs_fluxes, obs_errors, mask, floor):
-    """Return the fixed-definition spectral chi-square diagnostics.
-
-    The variance is ``obs_errors**2 + (floor * |pred_fluxes|)**2`` on every
-    valid pixel, with no fitted noise term and no likelihood weight; ``n`` is
-    the number of valid pixels. This matches the spectral chi-square of
-    jaxsedfit versions that used a fixed fractional systematic floor, so a
-    cut on it keeps the same meaning whatever spectral noise model is fitted.
-
-    Returns
-    -------
-    dict
-        ``chi2`` (sum), ``n_eff`` (number of valid pixels) and
-        ``reduced_chi2`` (NaN when no pixel is valid).
-    """
-    pred_fluxes = jnp.asarray(pred_fluxes, dtype=jnp.float64)
-    obs_fluxes = jnp.asarray(obs_fluxes, dtype=jnp.float64)
-    obs_errors = jnp.asarray(obs_errors, dtype=jnp.float64)
-    valid = (
-        jnp.asarray(mask, dtype=bool)
-        & jnp.isfinite(pred_fluxes)
-        & jnp.isfinite(obs_fluxes)
-        & jnp.isfinite(obs_errors)
-        & (obs_errors > 0.0)
-    )
-    pred = jnp.where(valid, pred_fluxes, 0.0)
-    obs = jnp.where(valid, obs_fluxes, 0.0)
-    err = jnp.where(valid, obs_errors, 1.0)
-    variance = err**2 + (jnp.maximum(jnp.asarray(floor, dtype=jnp.float64), 0.0) * pred) ** 2
-    n_eff = jnp.sum(valid.astype(jnp.float64))
-    chi2_sum = jnp.sum(jnp.where(valid, (obs - pred) ** 2 / jnp.maximum(variance, 1.0e-60), 0.0))
-    nan = jnp.asarray(jnp.nan, dtype=jnp.float64)
-    return {
-        "chi2": jnp.where(n_eff > 0.0, chi2_sum, nan),
-        "n_eff": n_eff,
-        "reduced_chi2": jnp.where(n_eff > 0.0, chi2_sum / jnp.maximum(n_eff, 1.0), nan),
-    }
 
 
 def spectroscopic_loglike(
@@ -384,22 +341,7 @@ def spectroscopic_loglike(
     if not return_diagnostics:
         return loglike
 
-    n_eff = jnp.sum(valid.astype(jnp.float64))
-    chi2_sum = jnp.sum(
-        jnp.where(
-            valid,
-            (obs_fluxes - pred_fluxes) ** 2 / jnp.maximum(variance, 1.0e-60),
-            0.0,
-        )
-    )
-    chi2 = jnp.where(n_eff > 0.0, chi2_sum, jnp.asarray(jnp.nan, dtype=jnp.float64))
-    reduced_chi2 = jnp.where(
-        n_eff > 0.0,
-        chi2_sum / jnp.maximum(n_eff, 1.0),
-        jnp.asarray(jnp.nan, dtype=jnp.float64),
-    )
     return loglike, {
-        "chi2": chi2,
-        "n_eff": n_eff,
-        "reduced_chi2": reduced_chi2,
+        **_residual_statistics(obs_fluxes, pred_fluxes, scale, valid),
+        "sigma_total": scale,
     }

@@ -47,6 +47,16 @@ _CORNER_ONE_SIGMA_QUANTILES = (0.16, 0.5, 0.84)
 _STANDARDIZED_RESIDUAL_LABEL = "Std. Resid."
 
 
+def _label_residual_chi2(ax, residuals):
+    """Summarize the plotted residuals, including only the displayed data mask."""
+    valid = residuals[np.isfinite(residuals)]
+    if valid.size:
+        ax.text(
+            0.98, 0.05, rf"$\chi^2/N = {np.mean(valid**2):.2f}$",
+            transform=ax.transAxes, va="bottom", ha="right", color="black", fontsize=10,
+        )
+
+
 def _standardized_residuals(data, model, uncertainty):
     """Return ``(data - model) / uncertainty`` for valid measurements."""
     data = np.asarray(data, dtype=float)
@@ -1012,9 +1022,10 @@ def plot_fit_sed(
             eff_variance = _median_effective_variance(fitter, pred)
             eff_sigma = np.sqrt(np.clip(eff_variance, 1e-30, 1.0e60))
             upper_limits = np.asarray(getattr(fitter.context, "upper_limits", np.zeros_like(obs_flux, dtype=bool)), dtype=bool)
-            finite_chi2 = np.isfinite(obs_flux) & np.isfinite(model_flux) & np.isfinite(eff_sigma) & (eff_sigma > 0.0) & (~upper_limits)
+            detected = np.asarray(getattr(fitter.context, "data_mask", ~upper_limits), dtype=bool)
             resid = _standardized_residuals(obs_flux, model_flux, eff_sigma)
-            resid = np.where(finite_chi2, resid, np.nan)
+            resid = np.where(detected & ~upper_limits, resid, np.nan)
+            finite_chi2 = np.isfinite(resid)
             ax_resid.errorbar(
                 phot_wave,
                 resid,
@@ -1025,26 +1036,7 @@ def plot_fit_sed(
                 capsize=2,
             )
             ax_resid.axhline(0.0, color="black", lw=1.0, ls="--")
-            if "sed_reduced_chi2" in pred:
-                reduced_chi2 = float(
-                    np.median(np.asarray(pred["sed_reduced_chi2"], dtype=float))
-                )
-            elif np.any(finite_chi2):
-                chi2 = float(np.sum(resid[finite_chi2] ** 2))
-                reduced_chi2 = chi2 / max(1, int(np.sum(finite_chi2)))
-            else:
-                reduced_chi2 = np.nan
-            if np.isfinite(reduced_chi2):
-                ax_resid.text(
-                    0.98,
-                    0.05,
-                    rf"$\chi^2_\nu = {reduced_chi2:.2f}$",
-                    transform=ax_resid.transAxes,
-                    va="bottom",
-                    ha="right",
-                    color="black",
-                    fontsize=10,
-                )
+            _label_residual_chi2(ax_resid, resid)
 
         ax_sed.set_xscale("log")
         ax_sed.set_yscale("log")

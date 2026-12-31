@@ -987,6 +987,8 @@ class JAXSEDFit:
             "spectral_feature_amplitude_scale",
             "spectrum_host_capture_fraction",
             "spectroscopy_loglike",
+            "photometry_sigma_total",
+            "spectrum_sigma_tot",
             "sed_chi2",
             "sed_n_eff",
             "sed_reduced_chi2",
@@ -1053,7 +1055,6 @@ class JAXSEDFit:
             "agn_variability_nev",
             "agn_systematics_width",
             "s_sdss",
-            "photometry_sigma_total",
             "host_total_fluxes",
             "host_capture_source_fluxes",
             "agn_narrow_line_fluxes_total",
@@ -2714,6 +2715,19 @@ class JAXSEDFit:
         config = payload["config"]
         if not isinstance(config, FitConfig):
             config.get("inference", {}).pop("map_screen_starts", None)
+            # Fixed-floor diagnostics in older bundles used the same site names.
+            # Invalidate them and regenerate predictions from the original draws.
+            noise = config.get("likelihood", {})
+            retired = ("reference_spectrum_floor", "reference_photometry_floor", "reference_agn_floor")
+            if any(key in noise for key in retired):
+                for key in retired:
+                    noise.pop(key, None)
+                payload["predictive"] = None
+                payload["summary"] = None
+                samples = payload.get("samples") or {}
+                for group in ("sed", "spectroscopy", "joint"):
+                    for key in ("chi2", "reduced_chi2", "n_eff", "chi2_ref", "reduced_chi2_ref", "n_ref"):
+                        samples.pop(f"{group}_{key}", None)
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")

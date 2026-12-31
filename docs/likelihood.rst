@@ -75,29 +75,25 @@ describes the jitter terms, and :doc:`spectroscopy` the scale and the model.
 Points with a non-finite model, flux or variance add :math:`-10^6` each instead of a
 likelihood term, so invalid regions of parameter space are rejected.
 
-Reported chi-square uses fixed fractional floors so that a fitted jitter
-cannot reduce the diagnostic by increasing its own width. The likelihood
-retains its fitted noise terms. The spectral diagnostic uses
+For each model evaluation, ``sed_chi2`` sums squared residuals over photometric
+detections and ``spectroscopy_chi2`` over valid spectral pixels. Both use the
+model prediction and scale from the likelihood, including fitted per-band
+uncertainties and spectral jitter. Upper limits still enter the likelihood.
+The joint statistic adds both sums before dividing by the combined count.
 
-.. math::
+Plots report :math:`\chi^2/N`, the mean squared residual of the plotted model
+in likelihood-scale units, using the plotted subset. With posterior draws,
+this uses the median model and median scale at each point. It can differ
+from the median of the per-draw diagnostic.
 
-   \sigma_{{\rm ref},p}^2 = e_p^2 + \left( w_{\rm ref,spec}\, s M_p \right)^2,
+For Student t errors the scale differs from the standard deviation. At the
+true parameters the expected squared standardized residual for
+:math:`\nu > 2` is :math:`\nu/(\nu-2)`. These diagnostics have no parameter
+count subtraction and provide no formal goodness-of-fit p-value.
 
-with :math:`w_{\rm ref,spec}` = ``reference_spectrum_floor`` (0.08), summed over
-every valid pixel with equal weight. Photometry keeps the same variance
-terms with the systematic and AGN widths fixed to
-``reference_photometry_floor`` (0.10) and ``reference_agn_floor`` (0.15).
-The SDSS mean-photometry bands instead use the same fitted ``s_sdss``
-width as the likelihood, with no extra AGN width or variability term.
-The joint reduced statistic divides the sum of both chi-squares by the
-total count of detections and valid pixels.
-
-The standard chi-square fields now use these definitions. Reassess quality
-thresholds derived from older fits that used fitted noise widths.
-
-The reference AGN floor multiplies the modeled AGN band flux outside the
-SDSS mean-photometry bands whenever the AGN is fitted, even if the
-likelihood uses no extra AGN variance.
+Loading an older bundle with fixed diagnostic floors invalidates the stored
+diagnostics. Regenerate predictions from the saved draws and reassess quality
+thresholds before comparing them with older catalog values.
 
 Calibration and error-model terms
 ---------------------------------

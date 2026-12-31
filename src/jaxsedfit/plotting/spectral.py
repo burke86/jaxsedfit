@@ -16,7 +16,7 @@ import numpy as np
 from astropy import units as u
 
 from ..data.filters import load_filter_curves
-from .sed import PLOT_COLORS, _STANDARDIZED_RESIDUAL_LABEL, _standardized_residuals
+from .sed import PLOT_COLORS, _STANDARDIZED_RESIDUAL_LABEL, _label_residual_chi2, _standardized_residuals
 
 _SDSS_PSF_BANDS = ("u", "g", "r", "i", "z")
 _SDSS_FILTER_CACHE = None
@@ -941,7 +941,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
         if is_bal_component:
             label = 'BAL'
         else:
-            label = name.replace('_', ' ')
+            label = 'Torus' if name == 'jaxsedfit_torus' else name.replace('_', ' ')
         if _show_component(model):
             draw_label = label
             if is_bal_component and bal_legend_drawn:
@@ -1191,6 +1191,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             rlim = np.nanpercentile(np.abs(r), 99)
             if np.isfinite(rlim) and rlim > 0:
                 ax_resid.set_ylim(-1.15 * rlim, 1.15 * rlim)
+        _label_residual_chi2(ax_resid, resid)
         ax_resid.set_ylabel(_STANDARDIZED_RESIDUAL_LABEL, fontsize=20)
         style_axis(ax_resid)
 

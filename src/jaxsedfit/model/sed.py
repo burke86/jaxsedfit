@@ -95,7 +95,6 @@ from .likelihood import (
     SDSS_MEAN_FILTERS,
     _sample_spectral_jitter_variance,
     photometric_loglike,
-    reference_spectroscopic_chi2,
     spectroscopic_loglike,
 )
 from .line_profiles import _line_gaussians
@@ -1649,25 +1648,19 @@ def evaluate_photometric_state(
             spec_errors,
             spec_mask,
         )
-        numpyro.deterministic("spectrum_sigma_tot", jnp.sqrt(spec_errors**2 + spec_jitter_variance))
-        spec_logl = spectroscopic_loglike(
+        spec_logl, spec_fit = spectroscopic_loglike(
             spec_model_fluxes,
             spec_fluxes,
             spec_errors,
             spec_mask,
             spec_jitter_variance,
             cfg.likelihood.spectrum_student_t_df,
+            return_diagnostics=True,
         )
-        spec_ref = reference_spectroscopic_chi2(
-            spec_model_fluxes,
-            spec_fluxes,
-            spec_errors,
-            spec_mask,
-            cfg.likelihood.reference_spectrum_floor,
-        )
-        spec_chi2 = spec_ref["chi2"]
-        spec_n_eff = spec_ref["n_eff"]
-        spec_reduced_chi2 = spec_ref["reduced_chi2"]
+        numpyro.deterministic("spectrum_sigma_tot", spec_fit["sigma_total"])
+        spec_chi2 = spec_fit["chi2"]
+        spec_n_eff = spec_fit["n_eff"]
+        spec_reduced_chi2 = spec_fit["reduced_chi2"]
         if add_likelihood:
             numpyro.factor("spectroscopy_loglike_factor", spec_logl)
     else:
@@ -1679,7 +1672,6 @@ def evaluate_photometric_state(
         or cfg.likelihood.variability_uncertainty
         or cfg.likelihood.fit_agn_systematics_width
         or cfg.likelihood.agn_systematics_width > 0.0
-        or cfg.likelihood.reference_agn_floor > 0.0
     )
     need_trans_fluxes = include_components or cfg.likelihood.attenuation_model_uncertainty
     # Component SEDs and fluxes for plotting and predictive products.
@@ -1969,26 +1961,13 @@ def evaluate_photometric_state(
         nebular_line_component=local_nebular_line_fluxes,
         local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
     )
-    fitted = photometric_loglike(
+    logl, sed_chi2_diagnostics = photometric_loglike(
         **photometry_inputs,
         systematics_width=systematics_width,
         agn_systematics_width=agn_systematics_width,
-        return_diagnostics=has_sdss,
-    )
-    if has_sdss:
-        logl, fitted_diagnostics = fitted
-        numpyro.deterministic("photometry_sigma_total", fitted_diagnostics["sigma_total"])
-    else:
-        logl = fitted
-    # Only non-SDSS systematic and AGN widths change for the reference diagnostic.
-    _, sed_chi2_diagnostics = photometric_loglike(
-        **photometry_inputs,
-        systematics_width=jnp.asarray(float(cfg.likelihood.reference_photometry_floor), dtype=jnp.float64),
-        agn_systematics_width=jnp.asarray(
-            float(cfg.likelihood.reference_agn_floor) if fit_agn else 0.0, dtype=jnp.float64
-        ),
         return_diagnostics=True,
     )
+    numpyro.deterministic("photometry_sigma_total", sed_chi2_diagnostics["sigma_total"])
     sed_chi2 = sed_chi2_diagnostics["chi2"]
     sed_n_eff = sed_chi2_diagnostics["n_eff"]
     sed_reduced_chi2 = sed_chi2_diagnostics["reduced_chi2"]

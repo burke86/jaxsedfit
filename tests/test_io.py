@@ -424,3 +424,21 @@ def test_old_sdss_posterior_without_width_preserves_stored_predictions(monkeypat
     np.testing.assert_array_equal(loaded.predict()["pred_fluxes"], stored)
     with pytest.raises(ValueError, match="posterior lacks the SDSS photometric width"):
         loaded.predict(max_draws=1)
+
+
+def test_archive_fixed_diagnostics_regenerate_from_draws(monkeypatch, tmp_path):
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    fitter = JAXSEDFit(_minimal_config())
+    fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
+    path = fitter.save(tmp_path)
+    with h5py.File(path, "r+") as handle:
+        cfg = fitter._read_hdf5_node(handle, "config")
+        cfg["likelihood"]["reference_spectrum_floor"] = 0.08
+        del handle["config"]
+        fitter._write_hdf5_node(handle, "config", cfg)
+        handle["samples"]["joint_chi2"] = np.ones(2)
+        handle.require_group("predictive")["sed_reduced_chi2"] = np.ones(2)
+    restored = JAXSEDFit.load(path)
+    assert restored.predictive is None
+    assert "joint_chi2" not in restored.samples
+    np.testing.assert_array_equal(restored.samples["log_stellar_mass"], fitter.samples["log_stellar_mass"])
