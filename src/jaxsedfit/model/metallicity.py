@@ -269,4 +269,6 @@ def _fixed_metallicity_host_basis(context: ModelContext, prior_config: dict[str,
         )
         lgmet_weights = lgmet_weights / jnp.maximum(jnp.sum(lgmet_weights), 1.0e-30)
         basis = (context.host_basis_jax if host_basis_jax is None else host_basis_jax).rest_llambda
-        return jnp.tensordot(lgmet_weights.astype(basis.dtype), basis, axes=(0, 0))
+        return jnp.tensordot(
+            jnp.asarray(lgmet_weights, dtype=jnp.float64), jnp.asarray(basis, dtype=jnp.float64), axes=(0, 0)
+        )

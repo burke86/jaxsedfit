@@ -284,12 +284,12 @@ def _spectral_nebular_emission_rest(context, spec_rest_wave, nebular, gal_v_kms)
     if keep is not None:
         line_wave_rest = jnp.asarray(np.asarray(line_wave_rest)[keep])
         line_lumin = line_lumin[keep]
-    line_wave = line_wave_rest * (1.0 + gal_v_kms / C_KMS)
+    log_line_wave = jnp.log(line_wave_rest) + jnp.log1p(gal_v_kms / C_KMS)
     sigma_ln = nebular["lines_width"] / (2.354820045 * C_KMS)
     if sigma_inst_ln is not None:
         sigma_ln = jnp.sqrt(sigma_ln**2 + jnp.asarray(sigma_inst_ln) ** 2)
     sigma_ln = jnp.maximum(jnp.broadcast_to(sigma_ln, spec_rest_wave.shape), 1.0e-6)[:, None]
-    z = (jnp.log(spec_rest_wave)[:, None] - jnp.log(line_wave)[None, :]) / sigma_ln
+    z = (jnp.log(spec_rest_wave)[:, None] - log_line_wave[None, :]) / sigma_ln
     profile = jnp.exp(-0.5 * z * z) / (sigma_ln * jnp.sqrt(2.0 * jnp.pi) * spec_rest_wave[:, None])
     lines = jnp.sum(line_lumin[None, :] * profile, axis=1)
     continuum = jnp.interp(spec_rest_wave, context.rest_wave_jax, nebular["continuum_rest"], left=0.0, right=0.0)
