@@ -200,24 +200,10 @@ class FilterSet:
 
 
 FEII_TEMPLATE_NAME = "composite_with_full_Tsuzuki06_UV_2200_3500"
-_REMOVED_FEII_TEMPLATE_NAMES = ("BruhweilerVerner08", "jaxqsofit")
 
 
 def _check_feii_template_name(name: str) -> None:
-    """Raise a clear error for a removed built-in Fe II template name.
-
-    Parameters
-    ----------
-    name : str
-        ``FeIITemplate.name`` of a template given without inline arrays.
-    """
-    if str(name) in _REMOVED_FEII_TEMPLATE_NAMES:
-        raise ValueError(
-            f"The Fe II template {name!r} was removed. The only built-in Fe II template is now "
-            f"{FEII_TEMPLATE_NAME!r} (the full Tsuzuki UV composite); drop "
-            "agn.feii_template.name to use it, or pass inline agn.feii_template wave/lumin arrays. "
-            "Results saved with the old template need an earlier jaxsedfit release."
-        )
+    """Validate the built-in Fe II template name when no inline arrays are supplied."""
     if str(name) != FEII_TEMPLATE_NAME:
         raise ValueError(
             f"Unsupported Fe II template {name!r}. Provide inline agn.feii_template "
@@ -481,9 +467,9 @@ class AGNConfig:
             self.line_activation_rest = (lo, hi)
 
     def validate(self) -> None:
-        """Validate inline template units and array shapes."""
+        """Validate the Fe II template name or inline data and check template units and shapes."""
         allowed_units = {"angstrom", "angstroms", "aa", "a", "nm", "nanometer", "nanometers", "um", "micron", "microns"}
-        if self.feii_template.wave is None and str(self.feii_template.name) in _REMOVED_FEII_TEMPLATE_NAMES:
+        if self.feii_template.wave is None:
             _check_feii_template_name(self.feii_template.name)
         for label, template in (("feii_template", self.feii_template), ("emission_line_template", self.emission_line_template)):
             unit = None if template.wavelength_unit is None else str(template.wavelength_unit).strip().lower()

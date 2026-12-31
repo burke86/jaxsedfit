@@ -87,9 +87,9 @@ At ``log_feii_op_over_uv = 0``:
   f\ :sub:`λ` ∝ λ\ :sup:`−1.5` (about 500 Å with the earlier default template).
 
 ``agn.feii_template`` can instead carry inline ``wave``/``lumin`` arrays (with
-``wavelength_unit``); ``name`` is then only a label. Saved fits using the old ``jaxqsofit`` name without inline arrays
-require an earlier release. The earlier built-in template, ``BruhweilerVerner08`` (Bruhweiler & Verner 2008, from GRAHSP), was
-removed: naming it raises an error, and results saved with it need an earlier
+``wavelength_unit``). In that case, ``name`` is only a label. Without inline
+arrays, only the current built-in template name is supported. To reproduce
+fits that used an older built-in template, use the corresponding earlier
 jaxsedfit release.
 
 Accretion disk and torus
