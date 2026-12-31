@@ -53,18 +53,19 @@ OUTLIER_DEX = 0.5
 CATASTROPHIC_DEX = 5.0
 # Recovered quantities: fitted site, truth column, offset from the site's units to the
 # truth's, and plot. The AGN truth is the injected (QSO-weighted) SDSS DR7 bolometric
-# luminosity; the host truths are COSMOS2015 LePhare medians. The luminosity bins are bins of
-# the AGN truth, so each bin spans only 1 dex of it, too little for a least-squares slope
-# (trend_line=False).
+# luminosity; the host truths are COSMOS2015 LePhare medians. The SDSS luminosity is not
+# corrected for quasar reddening, and Chimeras add the quasar without the host screen, so score
+# it with only the fitted nuclear screen. The luminosity bins span only 1 dex of AGN truth.
 QUANTITIES = {
     "log_stellar_mass": dict(
         site="log_stellar_mass", truth="log_stellar_mass_truth", offset=0.0, title="Stellar mass",
         label=r"\log_{10}(M_\star/M_\odot)", plot="chimera_mass_fit_vs_truth.png",
     ),
-    "log_lbol_agn": dict(
-        site="log_agn_bol_luminosity_fit", truth="log_lbol_chimera_truth", offset=7.0,  # W -> erg/s
-        title="AGN bolometric luminosity (dereddened)", label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
-        plot="chimera_lbol_fit_vs_truth.png", trend_line=False,
+    "log_lbol_agn_nuclear_attenuated": dict(
+        site="log_agn_bol_luminosity_nuclear_attenuated_fit", truth="log_lbol_chimera_truth", offset=7.0,
+        title="AGN bolometric luminosity (nuclear screen only)",
+        label=r"\log_{10}(L_{\rm bol,AGN}/{\rm erg\,s^{-1}})",
+        plot="chimera_lbol_nuclear_attenuated_fit_vs_truth.png", trend_line=False,
     ),
     "log_sfr": dict(
         site="log_sfr_fit", truth="log_sfr_truth", offset=0.0, title="Star formation rate",
@@ -79,7 +80,7 @@ SFR_MIN_LOG_SSFR = -11.0
 SFR_FLOOR_LOG_SSFR = -12.0
 COMMENT_MARKER = "jaxsedfit Chimera validation"
 RUN_TITLES = {"photometry": "Photometry only", "joint": "Photometry + spectra"}
-SHORT_TITLES = {"log_stellar_mass": "M★", "log_lbol_agn": "L<sub>bol</sub> dered.",
+SHORT_TITLES = {"log_stellar_mass": "M★", "log_lbol_agn_nuclear_attenuated": "L<sub>bol</sub> nuclear att.",
                 "log_sfr": "SFR"}
 
 

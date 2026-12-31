@@ -1043,6 +1043,8 @@ class JAXSEDFit:
             "log_agn_l5100_attenuated_fit",
             "log_agn_bol_luminosity_dereddened_fit",
             "log_agn_bol_luminosity_attenuated_fit",
+            "agn_nuclear_transmission_5100_fit",
+            "log_agn_bol_luminosity_nuclear_attenuated_fit",
             "agn_variability_nev",
             "agn_systematics_width",
             "host_total_fluxes",
