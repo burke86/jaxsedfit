@@ -3000,7 +3000,8 @@ class JAXSEDFit:
         plot_legend : bool, optional
             If True, draw the component legend.
         ylims : tuple of float, optional
-            Optional y-axis limits for the spectrum panel.
+            Override the upper limit of 1.1 times the observed 99th percentile.
+            Triangles indicate peaks above the automatic limit.
         **kwargs : dict
             Additional keyword arguments forwarded to the spectrum plotting
             function.

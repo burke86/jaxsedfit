@@ -713,6 +713,40 @@ def plot_spectrum(fitter, **kwargs):
     """
     return fitter.plot_fig(**kwargs)
 
+def _scale_spectrum_panel(ax, wave, flux, model_curves=()):
+    """Keep narrow peaks from setting the scale of the entire spectrum."""
+    wave = np.asarray(wave, dtype=float)
+    flux = np.asarray(flux, dtype=float)
+    valid = np.isfinite(wave) & np.isfinite(flux)
+    if not valid.any():
+        return
+    lo, hi = np.percentile(flux[valid], [1, 99])
+    if hi <= 0:
+        return  # Keep Matplotlib autoscaling for nonpositive spectra.
+    top = 1.1 * hi
+    bottom = min(-0.045 * top, 1.1 * lo)
+    envelope = np.where(valid, flux, -np.inf)
+    for curve in model_curves:
+        curve = np.asarray(curve, dtype=float)
+        if curve.shape != wave.shape:
+            continue
+        finite = np.isfinite(wave) & np.isfinite(curve)
+        if finite.any():
+            bottom = min(bottom, 1.1 * float(curve[finite].min()))
+        envelope = np.maximum(envelope, np.where(finite, curve, -np.inf))
+    ax.set_ylim(bottom, top)
+
+    # Mark the maximum of each off-scale region, including model and bands.
+    above = np.flatnonzero(envelope > top)
+    if above.size:
+        groups = np.split(above, np.flatnonzero(np.diff(above) > 1) + 1)
+        peaks = [group[np.argmax(envelope[group])] for group in groups]
+        ax.scatter(
+            wave[peaks], np.full(len(peaks), top), marker="^", s=50,
+            color=PLOT_COLORS["model"], clip_on=False, zorder=20,
+        )
+
+
 def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylims=None, plot_residual=True, show_title=True,
              plot_1sigma=True, sigma_alpha=0.12, show_plot=True, plot_psf_space=False, plot_intrinsic_powerlaw=False):
     """Plot data, model components, line decomposition, and residuals.
@@ -729,7 +763,9 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
     plot_legend : bool, optional
         If True, draw a legend.
     ylims : tuple[float, float] or None, optional
-        Optional y-axis limits for the spectrum panel.
+        Override the default upper limit of 1.1 times the 99th percentile
+        of observed flux. Triangles mark peaks above the automatic limit,
+        including the model and plotted posterior intervals.
     plot_residual : bool, optional
         If True, draw standardized residuals, ``(data - model) / uncertainty``,
         below the spectrum.
@@ -816,25 +852,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             return False
         return float(np.nanmax(np.abs(arr))) >= comp_floor
 
-    def _finite_component_values(*arrays):
-        """Collect finite values from one or more component arrays.
-
-
-        Parameters
-        ----------
-        *arrays : tuple
-            Additional positional arguments.
-        """
-        vals = []
-        for arr in arrays:
-            if arr is None:
-                continue
-            arr = np.asarray(arr, dtype=float)
-            arr = arr[np.isfinite(arr)]
-            if arr.size > 0:
-                vals.append(arr)
-        return vals
-
+    plotted_bands = []
     pred_bands = getattr(fitter, "pred_bands_psf" if use_psf_space else "pred_bands", None) or {}
     if plot_1sigma and pred_bands:
         band_colors = {
@@ -850,6 +868,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
                 continue
             lo, hi = pred_bands[key]
             if len(lo) == len(fitter.wave) and _show_component(0.5 * (np.asarray(lo) + np.asarray(hi))):
+                plotted_bands.extend((lo, hi))
                 ax.fill_between(
                     fitter.wave,
                     lo,
@@ -866,6 +885,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             lo, hi = pred_bands[name]
             if len(lo) != len(fitter.wave) or not _show_component(model):
                 continue
+            plotted_bands.extend((lo, hi))
             ax.fill_between(
                 fitter.wave,
                 lo,
@@ -880,6 +900,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
         if 'PL_intrinsic' in pred_bands:
             lo, hi = pred_bands['PL_intrinsic']
             if len(lo) == len(fitter.wave) and _show_component(0.5 * (np.asarray(lo) + np.asarray(hi))):
+                plotted_bands.extend((lo, hi))
                 ax.fill_between(
                     fitter.wave,
                     lo,
@@ -891,7 +912,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
                     rasterized=True,
                 )
 
-    ax.plot(
+    data_artist, = ax.plot(
         fitter.wave_prereduced,
         fitter.flux_prereduced,
         color=PLOT_COLORS["data"] if not use_psf_space else 'gray',
@@ -1085,62 +1106,13 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
 
     ax.set_xlim(fitter.wave.min(), fitter.wave.max())
     if ylims is None:
-        robust_data_ylim = []
-        for data_arr in (fitter.flux_prereduced, fitter.flux):
-            data_arr = np.asarray(data_arr, dtype=float)
-            finite = data_arr[np.isfinite(data_arr)]
-            if finite.size == 0:
-                continue
-            lo, hi = np.nanpercentile(finite, [0.5, 99.9])
-            med = float(np.nanmedian(finite))
-            mad = float(1.4826 * np.nanmedian(np.abs(finite - med)))
-            if np.isfinite(mad) and mad > 0.0:
-                lo = max(float(lo), med - 10.0 * mad)
-                hi = min(float(hi), med + 10.0 * mad)
-            else:
-                lo = hi = med
-            robust_data_ylim.append(np.asarray([lo, hi], dtype=float))
-
-        component_ylim_arrays = [
-            total_model_plot,
-            host_plot,
-            pl_plot,
-            fe_total_model,
-            bc_plot,
-            line_plot,
-            *[model for _, model in custom_components],
-            *[model for _, model in custom_line_components],
+        model_curves = [
+            artist.get_ydata()
+            for artist in ax.lines
+            if artist is not data_artist
+            and np.array_equal(artist.get_xdata(), fitter.wave, equal_nan=True)
         ]
-        if plot_1sigma and pred_bands:
-            for key in ('total_model', 'host', 'PL', 'FeII', 'Balmer_cont', 'lines'):
-                if key not in pred_bands:
-                    continue
-                lo, hi = pred_bands[key]
-                if len(lo) != len(fitter.wave) or len(hi) != len(fitter.wave):
-                    continue
-                mid = 0.5 * (np.asarray(lo, dtype=float) + np.asarray(hi, dtype=float))
-                if _show_component(mid):
-                    component_ylim_arrays.extend([lo, hi])
-            for name, model in custom_components + custom_line_components:
-                if name not in pred_bands or not _show_component(model):
-                    continue
-                lo, hi = pred_bands[name]
-                if len(lo) == len(fitter.wave) and len(hi) == len(fitter.wave):
-                    component_ylim_arrays.extend([lo, hi])
-        yvals = _finite_component_values(
-            *robust_data_ylim,
-            *component_ylim_arrays,
-        )
-        if yvals:
-            yplot = np.concatenate(yvals)
-            ymin = float(np.nanmin(yplot))
-            ymax = float(np.nanmax(yplot))
-            if np.isfinite(ymin) and np.isfinite(ymax):
-                if ymax > ymin:
-                    pad = 0.10 * (ymax - ymin)
-                else:
-                    pad = max(0.1 * abs(ymax), 1.0)
-                ax.set_ylim(float(ymin - pad), float(ymax + pad))
+        _scale_spectrum_panel(ax, fitter.wave, fitter.flux, model_curves + plotted_bands)
     else:
         ax.set_ylim(ylims[0], ylims[1])
 

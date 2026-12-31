@@ -605,3 +605,71 @@ def test_jaxsedfit_corner_and_trace_methods_delegate(monkeypatch):
     assert calls["corner"][1]["output_path"] == "result_corner.pdf"
     assert calls["trace"][0] is fitter
     assert calls["trace"][1]["output_path"] == "result_trace.pdf"
+
+
+def test_spectrum_limits_follow_valid_pixels_and_mark_each_peak():
+    from jaxsedfit.plotting.spectral import _scale_spectrum_panel
+
+    wave = np.arange(1000, dtype=float)
+    flux = np.full_like(wave, 10.0)
+    flux[20:23] = [100, 500, 200]
+    flux[700] = 1000
+    flux[2] = np.nan
+    wave[6] = np.nan
+    flux[6] = 2000
+    fig, (ax, resid) = plt.subplots(2, sharex=True)
+    try:
+        ax.plot(wave, flux)
+        resid.set_ylim(-5, 5)
+        xlim = ax.get_xlim()
+        _scale_spectrum_panel(ax, wave, flux)
+        np.testing.assert_allclose(ax.get_ylim(), [-0.495, 11])
+        np.testing.assert_allclose(ax.collections[0].get_offsets(), [[21, 11], [700, 11]])
+        np.testing.assert_allclose(ax.get_xlim(), xlim)
+        np.testing.assert_allclose(resid.get_ylim(), [-5, 5])
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("value", [np.nan, 0.0, -1.0])
+def test_unusable_spectrum_preserves_axis_limits(value):
+    from jaxsedfit.plotting.spectral import _scale_spectrum_panel
+
+    fig, ax = plt.subplots()
+    try:
+        ax.set_ylim(-10, 10)
+        _scale_spectrum_panel(ax, np.arange(20), np.full(20, value))
+        np.testing.assert_allclose(ax.get_ylim(), [-10, 10])
+    finally:
+        plt.close(fig)
+
+
+def test_spectrum_panel_retains_negative_components_and_marks_model_extrema(monkeypatch):
+    from jaxsedfit.plotting import spectral
+
+    wave = np.arange(1000, dtype=float) + 3000
+    flux = np.full_like(wave, 10.0)
+    model = flux.copy()
+    model[100] = 100.0
+    upper = model.copy()
+    upper[200] = 50.0
+    zero = np.zeros_like(wave)
+    bal = np.full_like(wave, -3.0)
+    fitter = types.SimpleNamespace(
+        wave=wave, wave_prereduced=wave, flux=flux, flux_prereduced=flux,
+        model_total=model, host=zero, f_pl_model=zero,
+        f_fe_mgii_model=zero, f_fe_balmer_model=zero,
+        f_bc_model=zero, f_line_model=zero,
+        custom_components={"bal_civ": bal},
+        pred_bands={"total_model": (flux, upper), "bal_civ": (bal - 1, bal + 1)},
+        save_fig=False,
+    )
+    monkeypatch.setattr(spectral, "observed_photometry_for_plot", lambda *args: None)
+    monkeypatch.setattr(spectral, "synthetic_photometry_for_plot", lambda *args, **kwargs: None)
+    spectral.plot_fig(fitter, show_plot=False, plot_residual=False)
+    try:
+        ax = fitter.fig.axes[0]
+        np.testing.assert_allclose(ax.get_ylim(), [-4.4, 11.0])
+        np.testing.assert_allclose(ax.collections[-1].get_offsets(), [[wave[100], 11], [wave[200], 11]])
+    finally:
+        plt.close(fitter.fig)
