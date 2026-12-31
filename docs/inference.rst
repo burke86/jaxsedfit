@@ -134,12 +134,21 @@ cannot exclude all of them. The raw
 each parameter. If none of the four starts is certified, up to four more are
 tried, one at a time, until one is. The fit fails if all eight fail.
 
-For hot-dust fits, two further optimizations run if the best certified
-solution has ``sed_reduced_chi2`` above 5 (using the fitted photometric
-errors) or a sampled AGN systematic width above 0.5. Both reset dust
-and systematic parameters from the same solution, identified by
-``parent_start``. The lowest certified potential across all attempts wins,
-including the original solution. There are at most ten attempts.
+For hot-dust fits, retries run only if the best certified solution has
+``sed_reduced_chi2`` above 5 (using the fitted photometric errors) or
+a sampled AGN systematic width above 0.5. Otherwise the usual four
+starts require no additional model evaluations. Two retries reset dust
+and systematic parameters from the same certified solution.
+
+Joint spectrum and photometry fits with positive, unmasked optical PSF
+detections (observed wavelengths 3000–10000 Å) then try up to four
+additional starts. Each reuses one of the first four initial points
+and scales a lightly reddened disk using the median observed-to-disk
+flux ratio. These ``photometry_retry`` records identify the original
+start in ``parent_start`` and the overrides in ``initial_values``.
+All parameters remain free under the same priors and likelihood.
+The lowest certified potential across all attempts wins, including
+the original solution. There are at most fourteen attempts.
 
 For refined fits, ``map_result["losses"]`` contains only the winning
 potential. The winning start's Adam history is in ``adam_losses``, empty

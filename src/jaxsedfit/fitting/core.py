@@ -1561,11 +1561,12 @@ class JAXSEDFit:
         best_loss = np.inf
         dust = getattr(refiner, "has_hot_dust", False)
         if dust:
-            from .dust_starts import dust_diagnostics, dust_start
+            from .dust_starts import dust_diagnostics, dust_start, photometry_starts
 
         # Always try four independent starts. Allow four additional Adam
-        # starts if certification fails, then two dust resets from the same
-        # certified parent if its photometry is suspicious.
+        # starts if certification fails. A suspicious winner triggers two
+        # dust resets and, for joint fits, up to four photometric starts.
+        initial_points = {}
         retry_parent = None
         while True:
             index = len(starts)
@@ -1578,8 +1579,11 @@ class JAXSEDFit:
                         break
                     retry_parent = winner
                     retry_index = index
-                elif index >= retry_index + 2:
-                    break
+                    anchors = photometry_starts(
+                        refiner, self.context, getattr(self.config.photometry, "photometry_method", None),
+                        lambda: grahsp_photometric_model(self.context, include_components=True),
+                        initial_points,
+                    )
             seed = int(self.config.inference.seed) + 10 * index
             warmup = initial = result = None
             if dust and (index in (2, 3) or retry_parent is not None):
@@ -1587,9 +1591,17 @@ class JAXSEDFit:
                     point, overrides = dust_start(refiner, index - 2, seed=seed)
                     starts.append(dict(method="direct_lbfgs", seed=seed, full_seed=seed))
                 else:
-                    point, overrides = dust_start(refiner, index - retry_index, parent=retry_parent[2])
-                    parent = starts[retry_parent[0]]
-                    starts.append(dict(method="dust_retry", parent_start=retry_parent[0],
+                    if index < retry_index + 2:
+                        point, overrides = dust_start(refiner, index - retry_index, parent=retry_parent[2])
+                        method, parent_index = "dust_retry", retry_parent[0]
+                    else:
+                        anchor = next(anchors, None)
+                        if anchor is None:
+                            break
+                        parent_index, point, overrides = anchor
+                        method = "photometry_retry"
+                    parent = starts[parent_index]
+                    starts.append(dict(method=method, parent_start=parent_index,
                                        seed=parent["seed"], full_seed=parent["full_seed"]))
                 finite = all(np.isfinite(v).all() for v in point.values())
                 starts[-1].update(initial_values=overrides, finite=finite, steps=0)
@@ -1634,6 +1646,8 @@ class JAXSEDFit:
                 record.update(certified=False, loss=float("inf"))
                 if not finite:
                     continue
+                if dust and index < 4:
+                    initial_points[index] = point
                 try:
                     point, score, checks, curvature = refiner.refine(point)
                 except (FloatingPointError, np.linalg.LinAlgError) as exc:
