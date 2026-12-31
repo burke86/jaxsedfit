@@ -134,13 +134,14 @@ def test_precomputed_comb_render_is_linear_in_the_scale_under_jit_and_grad():
 
 # --- metallicity pre-sum ------------------------------------------------------------------
 
-def test_metallicity_presum_equals_full_sum_in_float64(fake_ssp):
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_metallicity_presum_equals_full_sum_in_float64(fake_ssp, dtype):
     ctx = build_model_context(_joint_config())
     rng = np.random.default_rng(3)
     n_met, n_age = ctx.host_basis_jax.rest_llambda.shape[:2]
     pix_basis = dataclasses.replace(
         ctx.host_basis_jax,
-        rest_llambda=jnp.asarray(rng.uniform(0.1, 1.0, (n_met, n_age, 57))),
+        rest_llambda=jnp.asarray(rng.uniform(0.1, 1.0, (n_met, n_age, 57)), dtype=dtype),
         rest_llambda_scale=2.5,
     )
     fixed = _fixed_metallicity_host_basis(ctx, {}, pix_basis)
@@ -182,10 +183,9 @@ def test_metallicity_presum_matches_full_contraction_in_the_joint_model(fake_ssp
 
     monkeypatch.setattr(sed_module, "_fixed_metallicity_host_basis", no_spectral_presum)
     value_off, grad_off = _log_density_and_grad(ctx)
-    # The stored basis is float32: the two summation orders agree to float32 rounding.
     assert np.isfinite(value)
-    np.testing.assert_allclose(value, value_off, rtol=1e-7)
-    assert np.linalg.norm(grad - grad_off) <= 1e-5 * np.linalg.norm(grad_off)
+    np.testing.assert_allclose(value, value_off, rtol=1e-12)
+    assert np.linalg.norm(grad - grad_off) <= 1e-11 * np.linalg.norm(grad_off)
 
 
 def test_joint_model_without_host(fake_ssp):

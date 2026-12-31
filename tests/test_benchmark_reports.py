@@ -18,7 +18,8 @@ def _metrics(rms, outliers):
          "rms": rms, "outlier_fraction": outliers}
         for b in range(4)
     ]
-    return {"log_stellar_mass": bins, "log_lbol_agn": bins, "log_sfr": bins, "elapsed_s": 60.0, "sha": "abc"}
+    return {"log_stellar_mass": bins, "log_lbol_agn_nuclear_attenuated": bins, "log_sfr": bins,
+            "elapsed_s": 60.0, "sha": "abc"}
 
 
 def test_chimera_report_gates_every_quantity_and_shows_the_change_from_main():

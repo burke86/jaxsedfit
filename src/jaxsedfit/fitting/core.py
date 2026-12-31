@@ -1052,6 +1052,8 @@ class JAXSEDFit:
             "log_agn_l5100_attenuated_fit",
             "log_agn_bol_luminosity_dereddened_fit",
             "log_agn_bol_luminosity_attenuated_fit",
+            "agn_nuclear_transmission_5100_fit",
+            "log_agn_bol_luminosity_nuclear_attenuated_fit",
             "agn_variability_nev",
             "agn_systematics_width",
             "s_sdss",
@@ -3023,7 +3025,8 @@ class JAXSEDFit:
         plot_legend : bool, optional
             If True, draw the component legend.
         ylims : tuple of float, optional
-            Optional y-axis limits for the spectrum panel.
+            Override the upper limit of 1.1 times the observed 99th percentile.
+            Triangles indicate peaks above the automatic limit.
         **kwargs : dict
             Additional keyword arguments forwarded to the spectrum plotting
             function.

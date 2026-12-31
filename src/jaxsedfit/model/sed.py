@@ -1307,7 +1307,6 @@ def evaluate_photometric_state(
             spec_agn_variability = _sample_spectrum_agn_variability(
                 cfg,
                 prior_config,
-                agn_bol_luminosity,
                 spec_wave_obs,
                 redshift,
                 spec_spectrum_index,
@@ -2032,13 +2031,23 @@ def evaluate_photometric_state(
     # "Dereddened" luminosities correct the AGN for the host and nuclear screens; "attenuated"
     # ones are what an observer would measure from the AGN continuum without that correction.
     agn_transmission_5100 = jnp.interp(5100.0, rest_wave, agn_att_factor)
+    agn_nuclear_transmission_5100 = jnp.interp(
+        5100.0, rest_wave, 10 ** (ebv_agn * attenuation_curve / -2.5)
+    )
     agn_l5100 = agn_bol_luminosity / AGN_BOLOMETRIC_CORRECTION_5100
     numpyro.deterministic("agn_transmission_5100_fit", agn_transmission_5100)
+    numpyro.deterministic("agn_nuclear_transmission_5100_fit", agn_nuclear_transmission_5100)
     numpyro.deterministic("log_agn_l5100_dereddened_fit", _safe_log10(agn_l5100))
     numpyro.deterministic("log_agn_l5100_attenuated_fit", _safe_log10(agn_l5100 * agn_transmission_5100))
     numpyro.deterministic("log_agn_bol_luminosity_dereddened_fit", _safe_log10(agn_bol_luminosity))
     numpyro.deterministic(
         "log_agn_bol_luminosity_attenuated_fit", _safe_log10(agn_bol_luminosity * agn_transmission_5100)
+    )
+    # Chimera truth uses the uncorrected SDSS QSO luminosity, added without a host screen;
+    # compare it using only fitted nuclear attenuation.
+    numpyro.deterministic(
+        "log_agn_bol_luminosity_nuclear_attenuated_fit",
+        _safe_log10(agn_bol_luminosity * agn_nuclear_transmission_5100),
     )
     numpyro.deterministic("agn_variability_nev", _agn_variability_nev(agn_bol_luminosity, cfg.likelihood.agn_nev))
     numpyro.deterministic("transmitted_fraction_fluxes", trans_fluxes)

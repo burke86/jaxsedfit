@@ -208,9 +208,9 @@ scale factor :math:`s_{\rm spec}` and, with the capture model, host capture frac
 :math:`\eta_{\rm spec}` (from its aperture). Everything else is shared: one host and
 one AGN, the spectral jitter ``frac_jitter`` and, when enabled, the continuum tilt.
 
-By default the AGN is assumed to be the same in every spectrum, and the scale
-factors absorb only a gray change. With ``fit_spectrum_agn_variability=True``, each
-spectrum also gets a log amplitude :math:`\ln A_i` relative to the photometry. The
+By default each spectrum has an AGN log amplitude :math:`\ln A_i` relative to
+the photometry in addition to its gray scale factor. The amplitude prior has
+a width of 0.1 dex (``spectrum_agn_variability_prior_sigma_dex``). The
 disk, broad lines, Fe II, Balmer continuum and torus respond to it with the same
 wavelength index and responsivities as the photometric ``variability_uncertainty``
 term (see :doc:`likelihood`). The host and the narrow lines do not change. In
