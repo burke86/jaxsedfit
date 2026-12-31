@@ -642,3 +642,34 @@ def test_unusable_spectrum_preserves_axis_limits(value):
         np.testing.assert_allclose(ax.get_ylim(), [-10, 10])
     finally:
         plt.close(fig)
+
+
+def test_spectrum_panel_retains_negative_components_and_marks_model_extrema(monkeypatch):
+    from jaxsedfit.plotting import spectral
+
+    wave = np.arange(1000, dtype=float) + 3000
+    flux = np.full_like(wave, 10.0)
+    model = flux.copy()
+    model[100] = 100.0
+    upper = model.copy()
+    upper[200] = 50.0
+    zero = np.zeros_like(wave)
+    bal = np.full_like(wave, -3.0)
+    fitter = types.SimpleNamespace(
+        wave=wave, wave_prereduced=wave, flux=flux, flux_prereduced=flux,
+        model_total=model, host=zero, f_pl_model=zero,
+        f_fe_mgii_model=zero, f_fe_balmer_model=zero,
+        f_bc_model=zero, f_line_model=zero,
+        custom_components={"bal_civ": bal},
+        pred_bands={"total_model": (flux, upper), "bal_civ": (bal - 1, bal + 1)},
+        save_fig=False,
+    )
+    monkeypatch.setattr(spectral, "observed_photometry_for_plot", lambda *args: None)
+    monkeypatch.setattr(spectral, "synthetic_photometry_for_plot", lambda *args, **kwargs: None)
+    spectral.plot_fig(fitter, show_plot=False, plot_residual=False)
+    try:
+        ax = fitter.fig.axes[0]
+        np.testing.assert_allclose(ax.get_ylim(), [-4.4, 11.0])
+        np.testing.assert_allclose(ax.collections[-1].get_offsets(), [[wave[100], 11], [wave[200], 11]])
+    finally:
+        plt.close(fitter.fig)

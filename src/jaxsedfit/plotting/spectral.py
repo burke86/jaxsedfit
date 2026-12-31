@@ -713,7 +713,7 @@ def plot_spectrum(fitter, **kwargs):
     """
     return fitter.plot_fig(**kwargs)
 
-def _scale_spectrum_panel(ax, wave, flux):
+def _scale_spectrum_panel(ax, wave, flux, model_curves=()):
     """Keep narrow peaks from setting the scale of the entire spectrum."""
     wave = np.asarray(wave, dtype=float)
     flux = np.asarray(flux, dtype=float)
@@ -724,13 +724,23 @@ def _scale_spectrum_panel(ax, wave, flux):
     if hi <= 0:
         return  # Keep Matplotlib autoscaling for nonpositive spectra.
     top = 1.1 * hi
-    ax.set_ylim(min(-0.045 * top, 1.1 * lo), top)
+    bottom = min(-0.045 * top, 1.1 * lo)
+    envelope = np.where(valid, flux, -np.inf)
+    for curve in model_curves:
+        curve = np.asarray(curve, dtype=float)
+        if curve.shape != wave.shape:
+            continue
+        finite = np.isfinite(wave) & np.isfinite(curve)
+        if finite.any():
+            bottom = min(bottom, 1.1 * float(curve[finite].min()))
+        envelope = np.maximum(envelope, np.where(finite, curve, -np.inf))
+    ax.set_ylim(bottom, top)
 
-    # Mark the maximum of each off-scale region without changing the data.
-    above = np.flatnonzero(valid & (flux > top))
+    # Mark the maximum of each off-scale region, including model and bands.
+    above = np.flatnonzero(envelope > top)
     if above.size:
         groups = np.split(above, np.flatnonzero(np.diff(above) > 1) + 1)
-        peaks = [group[np.argmax(flux[group])] for group in groups]
+        peaks = [group[np.argmax(envelope[group])] for group in groups]
         ax.scatter(
             wave[peaks], np.full(len(peaks), top), marker="^", s=50,
             color=PLOT_COLORS["model"], clip_on=False, zorder=20,
@@ -754,7 +764,8 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
         If True, draw a legend.
     ylims : tuple[float, float] or None, optional
         Override the default upper limit of 1.1 times the 99th percentile
-        of observed flux. Triangles mark peaks above the automatic limit.
+        of observed flux. Triangles mark peaks above the automatic limit,
+        including the model and plotted posterior intervals.
     plot_residual : bool, optional
         If True, draw standardized residuals, ``(data - model) / uncertainty``,
         below the spectrum.
@@ -841,6 +852,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             return False
         return float(np.nanmax(np.abs(arr))) >= comp_floor
 
+    plotted_bands = []
     pred_bands = getattr(fitter, "pred_bands_psf" if use_psf_space else "pred_bands", None) or {}
     if plot_1sigma and pred_bands:
         band_colors = {
@@ -856,6 +868,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
                 continue
             lo, hi = pred_bands[key]
             if len(lo) == len(fitter.wave) and _show_component(0.5 * (np.asarray(lo) + np.asarray(hi))):
+                plotted_bands.extend((lo, hi))
                 ax.fill_between(
                     fitter.wave,
                     lo,
@@ -872,6 +885,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             lo, hi = pred_bands[name]
             if len(lo) != len(fitter.wave) or not _show_component(model):
                 continue
+            plotted_bands.extend((lo, hi))
             ax.fill_between(
                 fitter.wave,
                 lo,
@@ -886,6 +900,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
         if 'PL_intrinsic' in pred_bands:
             lo, hi = pred_bands['PL_intrinsic']
             if len(lo) == len(fitter.wave) and _show_component(0.5 * (np.asarray(lo) + np.asarray(hi))):
+                plotted_bands.extend((lo, hi))
                 ax.fill_between(
                     fitter.wave,
                     lo,
@@ -897,7 +912,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
                     rasterized=True,
                 )
 
-    ax.plot(
+    data_artist, = ax.plot(
         fitter.wave_prereduced,
         fitter.flux_prereduced,
         color=PLOT_COLORS["data"] if not use_psf_space else 'gray',
@@ -1091,7 +1106,13 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
 
     ax.set_xlim(fitter.wave.min(), fitter.wave.max())
     if ylims is None:
-        _scale_spectrum_panel(ax, fitter.wave, fitter.flux)
+        model_curves = [
+            artist.get_ydata()
+            for artist in ax.lines
+            if artist is not data_artist
+            and np.array_equal(artist.get_xdata(), fitter.wave, equal_nan=True)
+        ]
+        _scale_spectrum_panel(ax, fitter.wave, fitter.flux, model_curves + plotted_bands)
     else:
         ax.set_ylim(ylims[0], ylims[1])
 
