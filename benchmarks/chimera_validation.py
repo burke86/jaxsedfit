@@ -301,10 +301,99 @@ def check_metrics(metrics, thresholds) -> list[str]:
                 continue
             prefix = f"{QUANTITIES[name]['title']}, {m['label']}"
             if m["outlier_fraction"] > t["max_outlier_fraction"]:
-                failures.append(f"{prefix}: outlier fraction {m['outlier_fraction']:.3f} > {t['max_outlier_fraction']:.3f}")
+                failures.append(f"{prefix}: outlier fraction {m['outlier_fraction']:.6g} > {t['max_outlier_fraction']:.3f}")
             if m["rms"] > t["max_rms"]:
-                failures.append(f"{prefix}: RMS {m['rms']:.3f} > {t['max_rms']:.3f} dex")
+                failures.append(f"{prefix}: RMS {m['rms']:.6g} > {t['max_rms']:.3f} dex")
     return failures
+
+
+SUMMARY_PLOT = "chimera_recovery.png"
+LUMINOSITY = "log_lbol_agn_nuclear_attenuated"
+PLOT_COLUMNS = {"log_sfr": "Star formation rate", "log_stellar_mass": "Stellar mass",
+                LUMINOSITY: "AGN luminosity (nuclear screen)"}
+
+def _validation_label():
+    """Use only the numeric event field supplied by the validation workflow."""
+    number = os.environ.get("PR", "")
+    if number.isascii() and number.isdecimal() and not number.startswith("0"):
+        return f"PR #{number}"
+    if os.environ.get("GITHUB_REF") == "refs/heads/main":
+        return "Main"
+    return "Local run"
+
+
+def plot_summary(out: Path, title: str, metrics, thresholds, baseline=None) -> None:
+    """Show recovery versus injected luminosity using the validation scoring rules."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    run_label = _validation_label()
+    columns = [(key, heading) for key, heading in PLOT_COLUMNS.items() if key in metrics]
+    rows = [("median", "Median fit − reference\n(dex)"), ("rms", "RMS error (dex)"),
+            ("outlier_fraction", f"Outliers > {OUTLIER_DEX:g} dex (%)")]
+    edges = LUMINOSITY_BIN_EDGES
+    labels = [f"<{edges[1]:g}"] + [f"{lo:g}–{hi:g}" for lo, hi in zip(edges[1:], edges[2:])]
+    # Read the packaged style directly so the report job need not install JAX.
+    style = HERE.parent / "src/jaxsedfit/resources/styles/jaxsedfit.mplstyle"
+    with plt.style.context(style):
+        fig, axes = plt.subplots(3, len(columns), figsize=(4.5 * len(columns), 10.5), sharex=True, squeeze=False)
+        for j, (key, heading) in enumerate(columns):
+            main = (baseline or {}).get(key)
+            tested = metrics[key]
+            counts = [sum(b["n"] for b in series) for series in (main, tested) if series]
+            size = " / ".join(f"{n:,}" for n in counts) if len(set(counts)) > 1 else f"{counts[-1]:,}"
+            axes[0, j].set_title(f"{heading}\nN = {size}", pad=10)
+            for i, (stat, ylabel) in enumerate(rows):
+                ax = axes[i, j]
+                if j == 0:
+                    ax.set_ylabel(ylabel)
+                if i == 0:
+                    ax.axhline(0, color="0.55", ls=":", lw=1.2)
+                for bins, color, marker, label in [(main, "#39485d", "o", "Main"),
+                                                   (tested, "#00877b", "s", run_label)]:
+                    if not bins:
+                        continue
+                    values = np.array([b[stat] if b["n"] else np.nan for b in bins])
+                    ax.plot([b["bin"] for b in bins], values * (100 if i == 2 else 1),
+                            color=color, marker=marker, ms=8, lw=2, label=label,
+                            mfc="white" if marker == "o" else color, mew=1.7,
+                            ls="--" if marker == "o" else "-")
+                if stat != "median" and key in thresholds:
+                    scale = 100 if stat == "outlier_fraction" else 1
+                    for b in tested:
+                        limit = thresholds[key].get(str(b["bin"]))
+                        if limit is None:
+                            continue
+                        cap = limit[f"max_{stat}"]
+                        x = b["bin"]
+                        ax.hlines(scale * cap, x - .27, x + .27, color="#bd5317", lw=2.5, zorder=4)
+                        if b[stat] > cap:
+                            ax.scatter(x, scale * b[stat], s=190, facecolors="none",
+                                       edgecolors="#b91e3b", lw=2, zorder=5)
+                ax.margins(y=.10)
+                if i == 1:
+                    ax.set_ylim(0, ax.get_ylim()[1] * 1.05)
+                if i == 2:
+                    ax.set_ylim(-5, 105)
+                ax.set_xticks(range(len(labels)), labels)
+                ax.set_xlim(-0.28, len(labels) - 0.72)
+        fig.subplots_adjust(left=.068, right=.99, bottom=.10, top=.79 if baseline else .82, wspace=.25, hspace=.21)
+        fig.suptitle(f"Chimera recovery · {title}", y=.98)
+        legend_ax = max(axes[0], key=lambda ax: len(ax.lines))
+        handles, names = legend_ax.get_legend_handles_labels()
+        if thresholds:
+            from matplotlib.lines import Line2D
+            handles += [Line2D([], [], color="#bd5317", lw=2.5),
+                        Line2D([], [], ls="none", marker="o", mfc="none", mec="#b91e3b", mew=2, ms=11)]
+            names += ["CI limit", "Failed bin"]
+        fig.legend(handles, names, ncol=len(names), frameon=False, loc="upper center",
+                   bbox_to_anchor=(.5, .94))
+        fig.supxlabel(r"Injected $\log_{10}(L_{\rm AGN}/\mathrm{erg\,s}^{-1})$", y=.015)
+        path = out / SUMMARY_PLOT
+        fig.savefig(path)
+        fig.savefig(path.with_suffix(".pdf"))
+        plt.close(fig)
 
 
 def plot_results(results, metrics, name, path: Path) -> None:
@@ -423,7 +512,7 @@ def _summary_table(metrics, baseline, thresholds) -> list[str]:
     return lines
 
 
-def _detail_tables(metrics, thresholds, image_base_url) -> list[str]:
+def _detail_tables(metrics, thresholds) -> list[str]:
     lines = []
     for name, bins in metrics.items():
         q = QUANTITIES[name]
@@ -436,13 +525,25 @@ def _detail_tables(metrics, thresholds, image_base_url) -> list[str]:
             out_limit = f" ({100 * t['max_outlier_fraction']:.1f}%)" if t else ""
             lines.append(f"| {m['label']} | {m['n']} | {m.get('n_failed', 0)} | {m['median']:+.3f} | {m['nmad']:.3f} | "
                          f"{m['rms']:.3f}{rms_limit} | {100 * m['outlier_fraction']:.1f}%{out_limit} |")
-        if image_base_url:
-            lines += ["", f"![{q['title']}: fitted vs true]({image_base_url}/{q['plot']})"]
+    return lines
+
+
+def _figures(title, metrics, base_url, plots):
+    lines = ["", f"### {title}", "", "#### Recovery by injected AGN luminosity", "",
+             f"![{title} recovery by luminosity]({base_url}/{SUMMARY_PLOT})"]
+    lines += ["", "#### Fitted values versus reference values"]
+    for key in metrics:
+        q = QUANTITIES[key]
+        lines += ["", f"**{q['title']}**", ""]
+        if q["plot"] in plots:
+            lines.append(f"![{title} — {q['title']}]({base_url}/{q['plot']})")
+        else:
+            lines.append("_Figure unavailable._")
     return lines
 
 
 def render_report(runs, thresholds, *, sha, baseline=None, baseline_sha=None,
-                  image_base_urls=None, missing=()) -> tuple[str, list[str]]:
+                  image_base_urls=None, plots=None, missing=()) -> tuple[str, list[str]]:
     """Markdown report for the photometry-only and (optionally) joint runs.
 
     ``runs`` and ``baseline`` map a run name (``photometry``, ``joint``) to its
@@ -474,12 +575,16 @@ def render_report(runs, thresholds, *, sha, baseline=None, baseline_sha=None,
     if failures:
         lines += ["", "**Failures**", ""] + [f"- {f}" for f in failures]
     for name, m in runs.items():
-        lines += ["", f"<details><summary>{RUN_TITLES[name]}: limits, per-bin statistics and plots</summary>"]
+        metrics = _quantity_metrics(m)
+        if (image_base_urls or {}).get(name):
+            lines += _figures(RUN_TITLES[name], metrics, image_base_urls[name], (plots or {}).get(name, ()))
+        else:
+            lines += ["", f"### {RUN_TITLES[name]}"]
+        lines += ["", "#### Limits and per-bin statistics"]
         if m.get("photometry_only"):
             lines += ["", "The same objects fitted with photometry only:", ""]
             lines += _summary_table(m["photometry_only"], None, {})
-        lines += _detail_tables(_quantity_metrics(m), thresholds.get(name, {}), (image_base_urls or {}).get(name))
-        lines += ["", "</details>"]
+        lines += _detail_tables(metrics, thresholds.get(name, {}))
     url = _workflow_url()
     if url:
         lines += ["", f"[Workflow run]({url})"]
@@ -524,7 +629,7 @@ def run(args) -> int:
         (out / "shard.json").write_text(json.dumps({"results": results, "photometry_only": phot_results,
                                                     "elapsed_s": elapsed, "sha": args.sha, "shard": args.shard}))
         return 0
-    _write_run(out, results, phot_results, elapsed, args.sha)
+    _write_run(out, results, phot_results, elapsed, args.sha, joint=bool(spectra))
     return 0
 
 
@@ -539,11 +644,11 @@ def merge(args) -> int:
     phot_results = [r for s in shards for r in s["photometry_only"] or []]
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    _write_run(out, results, phot_results, max(s["elapsed_s"] for s in shards), shards[0]["sha"])
+    _write_run(out, results, phot_results, max(s["elapsed_s"] for s in shards), shards[0]["sha"], joint=True)
     return 0
 
 
-def _write_run(out, results, phot_results, elapsed, sha) -> None:
+def _write_run(out, results, phot_results, elapsed, sha, *, joint=False) -> None:
     """Write the per-object results, the per-bin metrics and the fitted-vs-true plots of one run."""
     metrics = {name: compute_metrics(results, name) for name in QUANTITIES}
     comparison = None
@@ -555,6 +660,8 @@ def _write_run(out, results, phot_results, elapsed, sha) -> None:
                                                   **({"photometry_only": comparison} if comparison else {})}, indent=2))
     for name, q in QUANTITIES.items():
         plot_results(results, metrics[name], name, out / q["plot"])
+    mode = "joint" if joint else "photometry"
+    plot_summary(out, RUN_TITLES[mode], metrics, json.loads(DEFAULT_THRESHOLDS.read_text())[mode])
 
 
 def report(args) -> int:
@@ -568,11 +675,16 @@ def report(args) -> int:
     runs = {name: m for name, m in runs.items() if m is not None}
     baseline = {name: read(Path(args.baseline) / name) for name in runs} if args.baseline else None
     baseline = {name: m for name, m in (baseline or {}).items() if m is not None} or None
-    baseline_sha = next((m.get("sha", "?") for m in (baseline or {}).values()), None)
     thresholds = {k: v for k, v in json.loads(Path(args.thresholds).read_text()).items() if not k.startswith("_")}
+    plots = {}
+    for name, metrics in runs.items():
+        out = Path(expected[name])
+        plot_summary(out, RUN_TITLES[name], metrics, thresholds.get(name, {}), (baseline or {}).get(name))
+        plots[name] = [q["plot"] for q in QUANTITIES.values() if (out / q["plot"]).is_file()]
+    baseline_sha = next((m.get("sha", "?") for m in (baseline or {}).values()), None)
     image_base_urls = {name: f"{args.image_base_url}/{name}" for name in runs} if args.image_base_url else None
     text, failures = render_report(runs, thresholds, sha=args.sha, baseline=baseline, baseline_sha=baseline_sha,
-                                   image_base_urls=image_base_urls, missing=missing)
+                                   image_base_urls=image_base_urls, plots=plots, missing=missing)
     Path(args.output).write_text(text, encoding="utf-8")
     print(text)
     return 1 if failures else 0
