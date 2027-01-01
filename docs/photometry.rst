@@ -28,9 +28,9 @@ optional per-point metadata:
    An optional boolean per measurement. Mark a flux ``True`` when it is a
    mean over multiple epochs. The default is ``False`` for every row.
    For example, use ``[True, False]`` for a light-curve mean and a catalog
-   measurement through the same SDSS filter. Both can use PSF photometry.
-   Only SDSS time averages use the shared fractional width in
-   :doc:`likelihood`.
+   measurement through the same filter. Both can use PSF photometry.
+   All usable time averages within a fit share one fitted fractional
+   width across passbands (see :doc:`likelihood`).
 
 ``psf_fwhm_arcsec``
    The effective PSF size of each point. Used by the aperture model below.

@@ -1932,8 +1932,8 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
-    sdss_mean_mask = cfg.photometry.sdss_mean_mask if cfg.photometry is not None else ()
-    s_sdss = numpyro.sample("s_sdss", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if any(sdss_mean_mask) else None
+    time_averaged_mask = cfg.photometry.time_averaged_mask if cfg.photometry is not None else ()
+    s_mean = numpyro.sample("s_mean", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if any(time_averaged_mask) else None
     photometry_inputs = dict(
         pred_fluxes=pred_fluxes,
         obs_fluxes=obs_fluxes,
@@ -1950,8 +1950,8 @@ def evaluate_photometric_state(
         attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
         transmitted_fraction=trans_fluxes,
         lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
-        sdss_mean_mask=sdss_mean_mask,
-        s_sdss=s_sdss,
+        time_averaged_mask=time_averaged_mask,
+        s_mean=s_mean,
         filter_wavelength=filter_wavelength,
         redshift=redshift,
         nebular_line_component=local_nebular_line_fluxes,

@@ -625,7 +625,7 @@ def _batch_signature(cfg: FitConfig) -> str:
         (data["photometry"] or {}).pop(key, None)
     if cfg.photometry is not None and cfg.photometry.time_averaged is not None:
         # Missing data can remove the last usable mean and its latent width.
-        data["photometry"]["time_averaged"] = cfg.photometry.sdss_mean_mask
+        data["photometry"]["time_averaged"] = cfg.photometry.time_averaged_mask
     data.pop("output", None)
     return json.dumps(data, sort_keys=True, default=repr)
 

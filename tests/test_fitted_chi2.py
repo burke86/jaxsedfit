@@ -115,7 +115,7 @@ def test_chi2_matches_spectral_and_band_residuals(_fake_ssp, width):
     context = build_model_context(cfg)
     latents = _agn_latents(context, log_spectrum_scale=np.log(1.6),
                            log_systematics_width=np.log(0.12), log_agn_systematics_width=np.log(0.4))
-    latents["s_sdss"] = width
+    latents["s_mean"] = width
 
     tr = _trace(context, latents)
     assert not any(k.endswith("_chi2_ref") for k in tr)

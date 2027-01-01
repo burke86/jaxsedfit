@@ -160,20 +160,24 @@ catalog points than a Gaussian. Upper limits (``is_upper_limit``) use a one-side
 likelihood. With the host-capture model, the data are compared with the
 aperture-captured model flux (see :doc:`photometry`).
 
-Ordinary SDSS catalog points retain the usual systematics, AGN template
-mismatch and epoch variability terms. The filter name identifies a passband.
-For a mean over multiple epochs, set the corresponding entry of
-``PhotometryData.time_averaged`` to ``True``. Usable means in ``u_sdss``,
-``g_sdss``, ``r_sdss``, ``i_sdss`` and ``z_sdss`` share one fitted width
-``s_sdss``. Its square times the squared total model flux replaces those
-three variance terms. The quoted error and other variance terms remain.
-The prior is a normal distribution centered on 0.05 with standard deviation
-0.02, truncated below at zero. Fitted residuals use the same variance.
+Mark each measurement averaged over multiple epochs with
+``PhotometryData.time_averaged``. All usable marked measurements in the fit
+share one fractional width ``s_mean``, regardless of passband. The prior
+is a normal distribution centered on 0.05 with standard deviation 0.02,
+truncated below at zero. A fit with no usable means has no such parameter.
 
-For older archives without temporal metadata, a saved ``s_sdss`` draw
-applies to every SDSS band as in the original fit. Historical fixed-floor
-archives without this width still expose their posterior samples. Use the
-original fitting code to regenerate their SDSS predictions.
+For a marked mean with total model flux :math:`F_i`, the term
+:math:`(s_{\rm mean} F_i)^2` replaces the usual systematics, AGN template
+mismatch and epoch variability contributions to the variance. The quoted
+uncertainty and other variance terms remain. The normalized likelihood,
+upper limits and residuals use the same scale. Ordinary measurements retain
+all their usual variance terms, including when observed in the same filter.
+
+Loading a historical posterior maps the original ``s_sdss`` draws to
+``s_mean`` and preserves their original scope. For those fits only marked
+SDSS rows used the width, or all five SDSS bands if the archive lacked
+temporal metadata. Archives missing required width draws retain their
+samples. Regenerating their predictions requires the original model.
 
 The variance terms in `Full likelihood`_:
 

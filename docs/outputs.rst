@@ -323,9 +323,9 @@ Aperture, calibration, and likelihood outputs
    * - ``systematics_width``, ``agn_systematics_width``
      - fraction
      - Extra photometric uncertainty scales; log_systematics_width and log_agn_systematics_width use ln. The AGN term scales with the variable AGN contribution.
-   * - ``s_sdss``
+   * - ``s_mean``
      - fraction
-     - Shared fractional width for usable SDSS rows marked ``time_averaged``, with a positive truncated Normal prior centered on 0.05 (scale 0.02).
+     - Shared fractional width for usable measurements marked ``time_averaged``, with a positive truncated Normal prior centered on 0.05 (scale 0.02).
    * - ``photometry_sigma_total``
      - mJy
      - Effective fitted error scales in photometric band order.

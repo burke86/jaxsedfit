@@ -40,7 +40,7 @@ from numpyro.infer.reparam import Reparam
 from numpyro.diagnostics import print_summary as print_diagnostics_summary
 
 from .approximate import _draw_from_hessian, gaussian_vi, latent_sites, linearized_values, site_transforms
-from ..config import SDSS_FILTERS, FitConfig, fit_config_from_mapping, serialize_config
+from ..config import FitConfig, fit_config_from_mapping, serialize_config
 from .inference import nuts_metric_diagnostics, nuts_transition_diagnostics
 from ..model.sed import grahsp_photometric_model
 from ..context.build import ModelContext, build_model_context
@@ -878,9 +878,9 @@ class JAXSEDFit:
         returned host arrays.
         """
         photometry = getattr(self.config, "photometry", None)
-        if photometry is not None and any(photometry.sdss_mean_mask) and "s_sdss" not in samples:
+        if photometry is not None and any(photometry.time_averaged_mask) and "s_mean" not in samples:
             raise ValueError(
-                "The posterior lacks the SDSS photometric width s_sdss. "
+                "The posterior lacks the time-averaged photometric width s_mean. "
                 "Use saved predictive products or regenerate with the original fitted model."
             )
         draw_count = self._prediction_draw_count(samples)
@@ -1055,7 +1055,7 @@ class JAXSEDFit:
             "log_agn_bol_luminosity_nuclear_attenuated_fit",
             "agn_variability_nev",
             "agn_systematics_width",
-            "s_sdss",
+            "s_mean",
             "host_total_fluxes",
             "host_capture_source_fluxes",
             "agn_narrow_line_fluxes_total",
@@ -2577,6 +2577,7 @@ class JAXSEDFit:
 
         with h5py.File(out, "w") as h5f:
             h5f.attrs["posterior_bundle_format"] = "jaxsedfit_samples_meta_v2"
+            h5f.attrs["time_averaged_width"] = "s_mean"
             self._write_hdf5_node(h5f, "config", serialize_config(self.config))
             self._write_hdf5_node(h5f, "mw_ebv", self.context.mw_ebv)
             samples_grp = h5f.create_group("samples")
@@ -2691,6 +2692,7 @@ class JAXSEDFit:
         with h5py.File(posterior_path, "r") as h5f:
             if "samples" not in h5f or "config" not in h5f:
                 raise ValueError(f"Unsupported posterior bundle schema: {posterior_path}")
+            width_site = h5f.attrs.get("time_averaged_width")
             payload = {
                 "config": cls._read_hdf5_node(h5f, "config"),
                 "summary": cls._read_hdf5_node(h5f, "summary") if "summary" in h5f else None,
@@ -2730,13 +2732,28 @@ class JAXSEDFit:
                 for group in ("sed", "spectroscopy", "joint"):
                     for key in ("chi2", "reduced_chi2", "n_eff", "chi2_ref", "reduced_chi2_ref", "n_ref"):
                         samples.pop(f"{group}_{key}", None)
-            # Archived fits with s_sdss applied it to all SDSS bands. Keep
-            # fixed-floor archives without the width readable, but require
-            # their original model if asked to regenerate predictions.
+            # Older fits only applied the mean width to the five SDSS bands.
+            # The marker distinguishes an older W1-only fit (no width was
+            # sampled) from a new mean-flux fit missing its required draws.
             photometry = config.get("photometry")
-            if photometry and "time_averaged" not in photometry:
-                if fixed_diagnostics or "s_sdss" in (payload.get("samples") or {}):
-                    photometry["time_averaged"] = [name in SDSS_FILTERS for name in photometry["filter_names"]]
+            samples = payload["samples"]
+            old_width = "s_sdss" in samples
+            if photometry and (old_width or fixed_diagnostics or (width_site is None and "s_mean" not in samples)):
+                flags = photometry.get("time_averaged")
+                names = photometry["filter_names"]
+                if flags is None and (old_width or fixed_diagnostics):
+                    flags = [True] * len(names)
+                if flags is not None:
+                    old_filters = {f"{band}_sdss" for band in "ugriz"}
+                    photometry["time_averaged"] = [
+                        flag and name in old_filters for flag, name in zip(flags, names, strict=True)
+                    ]
+            for key in ("samples", "predictive", "summary"):
+                sites = payload.get(key)
+                if isinstance(sites, dict) and "s_sdss" in sites:
+                    if "s_mean" in sites:
+                        raise ValueError("Posterior contains two mean-flux width sites.")
+                    sites["s_mean"] = sites.pop("s_sdss")
             config = fit_config_from_mapping(config)
         fitter = cls(config)
         samples = payload.get("samples")

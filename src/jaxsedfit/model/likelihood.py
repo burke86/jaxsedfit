@@ -60,8 +60,8 @@ def photometric_loglike(
     agn_systematics_width=0.0,
     return_diagnostics=False,
     variability_component=None,
-    sdss_mean_mask=(),
-    s_sdss=None,
+    time_averaged_mask=(),
+    s_mean=None,
 ):
     """Evaluate the broadband photometric log-likelihood for one model state.
 
@@ -116,10 +116,10 @@ def photometric_loglike(
     variability_component : jax.Array, optional
         Band fluxes whose square, times the normalized excess variance, gives the
         variability variance. Defaults to ``agn_component`` (the legacy gray term).
-    sdss_mean_mask : sequence of bool
-        Static mask selecting SDSS time averages in photometry order.
-    s_sdss : float or jax.Array, optional
-        Fitted fractional total-flux error, required for SDSS mean fluxes.
+    time_averaged_mask : sequence of bool
+        Static mask selecting time averages in photometry order.
+    s_mean : float or jax.Array, optional
+        Fitted fractional total-flux error, required for time-averaged fluxes.
     """
     pred_fluxes = jnp.asarray(pred_fluxes, dtype=jnp.float64)
     obs_fluxes = jnp.asarray(obs_fluxes, dtype=jnp.float64)
@@ -160,14 +160,14 @@ def photometric_loglike(
     # The AGN-template mismatch is an independent contribution.
     total_width = systematics_width
     agn_width = agn_systematics_width
-    if len(sdss_mean_mask) and len(sdss_mean_mask) != pred_fluxes.shape[-1]:
-        raise ValueError("sdss_mean_mask must match the photometric band count")
-    if any(sdss_mean_mask):
-        if s_sdss is None:
-            raise ValueError("s_sdss is required for SDSS mean photometry")
+    if len(time_averaged_mask) and len(time_averaged_mask) != pred_fluxes.shape[-1]:
+        raise ValueError("time_averaged_mask must match the photometric band count")
+    if any(time_averaged_mask):
+        if s_mean is None:
+            raise ValueError("s_mean is required for time-averaged photometry")
         # One fitted floor replaces all three contributions for time averages.
-        mean = jnp.asarray(sdss_mean_mask)
-        total_width = jnp.where(mean, s_sdss, systematics_width)
+        mean = jnp.asarray(time_averaged_mask)
+        total_width = jnp.where(mean, s_mean, systematics_width)
         agn_width = jnp.where(mean, 0.0, agn_systematics_width)
         var_variance = jnp.where(mean, 0.0, var_variance)
     sys_variance = (total_width * pred_fluxes) ** 2 + (agn_width * agn_component) ** 2

@@ -547,8 +547,8 @@ def _median_effective_variance(fitter, pred: dict[str, Any]) -> np.ndarray:
         if sigma.shape != pred_fluxes.shape:
             raise ValueError("photometry_sigma_total must match the model filter order and shape")
         return sigma**2
-    if any(getattr(fitter.config.photometry, "sdss_mean_mask", ())):
-        raise ValueError("Saved SDSS predictions lack fitted photometry_sigma_total; use the original fitted model to regenerate them.")
+    if any(getattr(fitter.config.photometry, "time_averaged_mask", ())):
+        raise ValueError("Saved predictions for time averages lack fitted photometry_sigma_total; use the original fitted model to regenerate them.")
     agn_fluxes = np.asarray(_median_site(pred, "agn_fluxes"), dtype=float) if "agn_fluxes" in pred else np.zeros_like(pred_fluxes)
     agn_variability_nev = float(np.median(np.asarray(pred["agn_variability_nev"], dtype=float))) if "agn_variability_nev" in pred else 0.0
     transmitted_fraction = (
