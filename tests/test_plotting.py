@@ -268,7 +268,7 @@ def test_plot_fit_sed_can_disable_band_annotations(tmp_path):
     assert output.stat().st_size > 0
 
 
-def test_plot_fit_sed_uses_likelihood_photometry_and_saved_chi2():
+def test_plot_fit_sed_uses_likelihood_photometry_and_plotted_chi2():
     class _Filter:
         def __init__(self, wavelength):
             self.effective_wavelength = wavelength
@@ -311,10 +311,10 @@ def test_plot_fit_sed_uses_likelihood_photometry_and_saved_chi2():
     np.testing.assert_allclose(residual_points.get_ydata(), [2.0, 1.0])
     assert fig.axes[1].get_ylabel() == _STANDARDIZED_RESIDUAL_LABEL
     chi2_labels = [
-        text for text in fig.axes[1].texts if r"\chi^2_\nu" in text.get_text()
+        text for text in fig.axes[1].texts if r"\chi^2/N" in text.get_text()
     ]
     assert len(chi2_labels) == 1
-    assert chi2_labels[0].get_text() == r"$\chi^2_\nu = 2.00$"
+    assert chi2_labels[0].get_text() == r"$\chi^2/N = 2.50$"
     assert chi2_labels[0].get_color() == "black"
 
     # Exercise the public API as well as the single-panel layout.
@@ -326,7 +326,7 @@ def test_plot_fit_sed_uses_likelihood_photometry_and_saved_chi2():
     assert single.axes[0].get_xscale() == "log"
     assert single.axes[0].get_yscale() == "log"
     np.testing.assert_allclose(single.axes[0].get_xlim(), fig.axes[0].get_xlim())
-    assert not any(r"\chi^2_\nu" in text.get_text() for text in single.axes[0].texts)
+    assert not any(r"\chi^2/N" in text.get_text() for text in single.axes[0].texts)
 
 
 def test_median_effective_variance_matches_nebular_and_lyman_terms():
@@ -607,6 +607,55 @@ def test_jaxsedfit_corner_and_trace_methods_delegate(monkeypatch):
     assert calls["trace"][1]["output_path"] == "result_trace.pdf"
 
 
+def test_spectral_legend_and_likelihood_scale_residuals():
+    from jaxsedfit.plotting.spectral import plot_fig
+
+    wave = np.linspace(3100.0, 3300.0, 5)
+    zeros = np.zeros_like(wave)
+    flux = np.arange(1., 6.)
+    spec = types.SimpleNamespace(
+        wave=wave, flux=flux, err=np.ones(5), err_effective=np.full(5, 2.),
+        wave_prereduced=wave, flux_prereduced=flux, model_total=np.full(5, 3.),
+        f_pl_model=np.ones(5), host=zeros, f_fe_mgii_model=zeros, f_fe_balmer_model=zeros,
+        f_bc_model=zeros, f_line_model=zeros, save_fig=False,
+        custom_components={"jaxsedfit_torus": np.full(5, 2.)},
+    )
+    plot_fig(spec, show_plot=False, show_title=False, plot_1sigma=False)
+    try:
+        top, lower = spec.fig.axes
+        np.testing.assert_allclose(top.get_xlim(), [3098, 3302])
+        assert {"Torus", "power law"} <= set(top.get_legend_handles_labels()[1])
+        np.testing.assert_allclose(lower.lines[0].get_ydata(), (flux - 3.) / 2.)
+        assert [t.get_text() for t in lower.texts] == [r"$\chi^2/N = 0.50$"]
+    finally:
+        plt.close(spec.fig)
+
+
+def test_spectrum_zoom_preserves_pixels_and_flags_off_scale_predictions():
+    from jaxsedfit.plotting.spectral import _scale_spectrum_panel
+
+    wave = np.arange(1001, dtype=float)
+    flux = np.full_like(wave, 10.0)
+    flux[20:23] = [100, 500, 200]
+    flux[700] = -1000
+    flux[-1] = np.nan
+    model = np.full_like(wave, 10.0)
+    model[0] = 1e6
+    points = ([-300, 40, 700], None, [10, 800, -50], None)
+    fig, ax = plt.subplots()
+    try:
+        _scale_spectrum_panel(ax, wave, flux, [model], points)
+        np.testing.assert_allclose(ax.get_ylim(), [-0.495, 11.])
+        np.testing.assert_allclose(ax.collections[0].get_offsets(), [[0, 11.], [21, 11.]])
+        np.testing.assert_allclose(ax.collections[1].get_offsets(), [[700, -0.495]])
+        assert [line.get_marker() for line in ax.lines] == ["^", "v"]
+        np.testing.assert_allclose(ax.lines[0].get_data(), [[40], [10.6]])
+        np.testing.assert_allclose(ax.lines[1].get_data(), [[700], [-0.095]])
+        assert ax.get_legend_handles_labels()[1] == ["Off-scale PSF"]
+    finally:
+        plt.close(fig)
+
+
 def test_spectrum_limits_follow_valid_pixels_and_mark_each_peak():
     from jaxsedfit.plotting.spectral import _scale_spectrum_panel
 
@@ -627,6 +676,24 @@ def test_spectrum_limits_follow_valid_pixels_and_mark_each_peak():
         np.testing.assert_allclose(ax.collections[0].get_offsets(), [[21, 11], [700, 11]])
         np.testing.assert_allclose(ax.get_xlim(), xlim)
         np.testing.assert_allclose(resid.get_ylim(), [-5, 5])
+    finally:
+        plt.close(fig)
+
+
+def test_residual_zoom_retains_clipped_measurements_in_statistic():
+    from jaxsedfit.plotting.sed import _label_residual_chi2
+    from jaxsedfit.plotting.spectral import _scale_residual_panel
+
+    fig, ax = plt.subplots()
+    try:
+        residual = np.array([0., 1., 1., -10., 20., np.nan])
+        _scale_residual_panel(ax, np.arange(6), residual)
+        _label_residual_chi2(ax, residual)
+        limit = 3 * 1.4826
+        np.testing.assert_allclose(ax.get_ylim(), [-limit, limit])
+        np.testing.assert_allclose(ax.collections[0].get_offsets(), [[4, 0.90 * limit]])
+        np.testing.assert_allclose(ax.collections[1].get_offsets(), [[3, -0.90 * limit]])
+        assert ax.texts[0].get_text() == r"$\chi^2/N = 100.40$"
     finally:
         plt.close(fig)
 

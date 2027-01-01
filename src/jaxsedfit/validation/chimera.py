@@ -553,7 +553,10 @@ def _reduced_chi2_for_fit(fitter: Any) -> float:
         sys_variance = sys_variance + (ly_unc * pred_fluxes) ** 2
     total_variance = np.nan_to_num(obs_variance + sys_variance + var_variance, nan=1.0e30, posinf=1.0e30, neginf=1.0e30)
     sigma = np.sqrt(np.clip(total_variance, 1e-30, 1.0e60))
+    if "photometry_sigma_total" in pred:
+        sigma = np.median(np.asarray(pred["photometry_sigma_total"], dtype=float), axis=0)
     valid = np.isfinite(pred_fluxes) & np.isfinite(obs_fluxes) & np.isfinite(sigma) & (sigma > 0.0) & (~upper_limits)
+    valid &= np.asarray(getattr(fitter.context, "data_mask", ~upper_limits), dtype=bool)
     if not np.any(valid):
         return float("nan")
     chi2 = np.sum(((obs_fluxes[valid] - pred_fluxes[valid]) / sigma[valid]) ** 2)

@@ -91,7 +91,11 @@ from .joint_spectrum import (
     _spectral_nebular_emission_rest,
     _spectrum_continuum_log_pivot,
 )
-from .likelihood import _sample_spectral_jitter_variance, photometric_loglike, spectroscopic_loglike
+from .likelihood import (
+    _sample_spectral_jitter_variance,
+    photometric_loglike,
+    spectroscopic_loglike,
+)
 from .line_profiles import _line_gaussians
 from .metallicity import _fixed_metallicity_host_basis, _resolve_tied_metallicity
 from .nebular import _build_nebular_components
@@ -1642,8 +1646,7 @@ def evaluate_photometric_state(
             spec_errors,
             spec_mask,
         )
-        numpyro.deterministic("spectrum_sigma_tot", jnp.sqrt(spec_errors**2 + spec_jitter_variance))
-        spec_logl, spec_chi2_diagnostics = spectroscopic_loglike(
+        spec_logl, spec_fit = spectroscopic_loglike(
             spec_model_fluxes,
             spec_fluxes,
             spec_errors,
@@ -1652,13 +1655,10 @@ def evaluate_photometric_state(
             cfg.likelihood.spectrum_student_t_df,
             return_diagnostics=True,
         )
-        spec_chi2 = spec_chi2_diagnostics["chi2"]
-        spec_n_eff = spec_chi2_diagnostics["n_eff"]
-        spec_reduced_chi2 = jnp.where(
-            spec_n_eff > 0.0,
-            spec_chi2 / jnp.maximum(spec_n_eff, 1.0e-30),
-            jnp.asarray(jnp.nan, dtype=jnp.float64),
-        )
+        numpyro.deterministic("spectrum_sigma_tot", spec_fit["sigma_total"])
+        spec_chi2 = spec_fit["chi2"]
+        spec_n_eff = spec_fit["n_eff"]
+        spec_reduced_chi2 = spec_fit["reduced_chi2"]
         if add_likelihood:
             numpyro.factor("spectroscopy_loglike_factor", spec_logl)
     else:
@@ -1932,14 +1932,14 @@ def evaluate_photometric_state(
     else:
         variability_component = agn_fluxes
     numpyro.deterministic("variability_component_fluxes", variability_component)
-    logl, sed_chi2_diagnostics = photometric_loglike(
+    time_averaged_mask = cfg.photometry.time_averaged_mask if cfg.photometry is not None else ()
+    s_mean = numpyro.sample("s_mean", dist.TruncatedNormal(0.05, 0.02, low=0.0)) if any(time_averaged_mask) else None
+    photometry_inputs = dict(
         pred_fluxes=pred_fluxes,
         obs_fluxes=obs_fluxes,
         obs_errors=obs_errors,
         upper_limits=upper_limits,
         data_mask=data_mask,
-        systematics_width=systematics_width,
-        agn_systematics_width=agn_systematics_width,
         likelihood_family=cfg.likelihood.likelihood_family,
         student_t_df=cfg.likelihood.student_t_df,
         agn_component=agn_fluxes,
@@ -1950,12 +1950,20 @@ def evaluate_photometric_state(
         attenuation_model_uncertainty=cfg.likelihood.attenuation_model_uncertainty,
         transmitted_fraction=trans_fluxes,
         lyman_break_uncertainty=cfg.likelihood.lyman_break_uncertainty,
+        time_averaged_mask=time_averaged_mask,
+        s_mean=s_mean,
         filter_wavelength=filter_wavelength,
         redshift=redshift,
         nebular_line_component=local_nebular_line_fluxes,
         local_nebular_line_uncertainty_dex=cfg.likelihood.local_nebular_line_uncertainty_dex,
+    )
+    logl, sed_chi2_diagnostics = photometric_loglike(
+        **photometry_inputs,
+        systematics_width=systematics_width,
+        agn_systematics_width=agn_systematics_width,
         return_diagnostics=True,
     )
+    numpyro.deterministic("photometry_sigma_total", sed_chi2_diagnostics["sigma_total"])
     sed_chi2 = sed_chi2_diagnostics["chi2"]
     sed_n_eff = sed_chi2_diagnostics["n_eff"]
     sed_reduced_chi2 = sed_chi2_diagnostics["reduced_chi2"]

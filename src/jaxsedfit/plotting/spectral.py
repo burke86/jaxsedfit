@@ -16,7 +16,7 @@ import numpy as np
 from astropy import units as u
 
 from ..data.filters import load_filter_curves
-from .sed import PLOT_COLORS, _STANDARDIZED_RESIDUAL_LABEL, _standardized_residuals
+from .sed import PLOT_COLORS, _STANDARDIZED_RESIDUAL_LABEL, _label_residual_chi2, _standardized_residuals
 
 _SDSS_PSF_BANDS = ("u", "g", "r", "i", "z")
 _SDSS_FILTER_CACHE = None
@@ -713,7 +713,7 @@ def plot_spectrum(fitter, **kwargs):
     """
     return fitter.plot_fig(**kwargs)
 
-def _scale_spectrum_panel(ax, wave, flux, model_curves=()):
+def _scale_spectrum_panel(ax, wave, flux, model_curves=(), photometry=None):
     """Keep narrow peaks from setting the scale of the entire spectrum."""
     wave = np.asarray(wave, dtype=float)
     flux = np.asarray(flux, dtype=float)
@@ -745,6 +745,46 @@ def _scale_spectrum_panel(ax, wave, flux, model_curves=()):
             wave[peaks], np.full(len(peaks), top), marker="^", s=50,
             color=PLOT_COLORS["model"], clip_on=False, zorder=20,
         )
+    below = np.flatnonzero(valid & (flux < bottom))
+    if below.size:
+        groups = np.split(below, np.flatnonzero(np.diff(below) > 1) + 1)
+        troughs = [group[np.argmin(flux[group])] for group in groups]
+        ax.scatter(
+            wave[troughs], np.full(len(troughs), bottom), marker="v", s=50,
+            color=PLOT_COLORS["data"], clip_on=False, zorder=20,
+        )
+
+    if photometry is None:
+        return
+    span = hi - min(lo, 0.0)
+    px, _, py, _ = photometry
+    px, py = np.asarray(px), np.asarray(py)
+    left, right = ax.get_xlim()
+    visible = (px >= left) & (px <= right) & np.isfinite(py)
+    label = "Off-scale PSF"
+    for outside, edge, marker in ((py > top, top - 0.04 * span, "^"),
+                                  (py < bottom, bottom + 0.04 * span, "v")):
+        mask = visible & outside
+        if mask.any():
+            ax.plot(px[mask], np.full(mask.sum(), edge), marker, color=PLOT_COLORS["model"],
+                    ms=7, mec="white", mew=0.65, zorder=11, label=label)
+            label = "_nolegend_"
+
+
+def _scale_residual_panel(ax, wave, residual):
+    """Zoom around zero and mark clipped residuals at their original wavelengths."""
+    wave, residual = np.asarray(wave), np.asarray(residual)
+    valid = np.isfinite(wave) & np.isfinite(residual)
+    if not valid.any():
+        return
+    limit = max(3.0, 3 * 1.4826 * np.median(np.abs(residual[valid])))
+    ax.set_ylim(-limit, limit)
+    for sign, marker in ((1, "^"), (-1, "v")):
+        outside = valid & (sign * residual > limit)
+        if outside.any():
+            ax.scatter(wave[outside], np.full(outside.sum(), sign * 0.90 * limit),
+                       color="#b0293f", marker=marker, s=16, linewidths=0,
+                       zorder=8, label="_offscale_residual")
 
 
 def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylims=None, plot_residual=True, show_title=True,
@@ -962,7 +1002,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
         if is_bal_component:
             label = 'BAL'
         else:
-            label = name.replace('_', ' ')
+            label = 'Torus' if name == 'jaxsedfit_torus' else name.replace('_', ' ')
         if _show_component(model):
             draw_label = label
             if is_bal_component and bal_legend_drawn:
@@ -1104,7 +1144,12 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
                     )
                     drew_narrow_label = True
 
-    ax.set_xlim(fitter.wave.min(), fitter.wave.max())
+    valid = np.isfinite(fitter.wave) & np.isfinite(fitter.flux)
+    if valid.any():
+        x = np.asarray(fitter.wave)[valid]
+        pad = 0.01 * np.ptp(x)
+        if pad > 0:
+            ax.set_xlim(x.min() - pad, x.max() + pad)
     if ylims is None:
         model_curves = [
             artist.get_ydata()
@@ -1112,7 +1157,7 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             if artist is not data_artist
             and np.array_equal(artist.get_xdata(), fitter.wave, equal_nan=True)
         ]
-        _scale_spectrum_panel(ax, fitter.wave, fitter.flux, model_curves + plotted_bands)
+        _scale_spectrum_panel(ax, fitter.wave, fitter.flux, model_curves + plotted_bands, syn_phot_points)
     else:
         ax.set_ylim(ylims[0], ylims[1])
 
@@ -1158,11 +1203,8 @@ def plot_fig(fitter, save_fig_path=None, broad_fwhm=1200, plot_legend=True, ylim
             rasterized=True,
         )
         ax_resid.axhline(0.0, color='k', ls='--', lw=0.8, zorder=1)
-        r = resid[np.isfinite(resid)]
-        if r.size > 0:
-            rlim = np.nanpercentile(np.abs(r), 99)
-            if np.isfinite(rlim) and rlim > 0:
-                ax_resid.set_ylim(-1.15 * rlim, 1.15 * rlim)
+        _scale_residual_panel(ax_resid, fitter.wave, resid)
+        _label_residual_chi2(ax_resid, resid)
         ax_resid.set_ylabel(_STANDARDIZED_RESIDUAL_LABEL, fontsize=20)
         style_axis(ax_resid)
 

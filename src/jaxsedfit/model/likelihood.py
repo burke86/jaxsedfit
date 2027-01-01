@@ -25,6 +25,18 @@ def _chi2_upper_limit(obs_fluxes, model_fluxes, total_variance):
     return -2.0 * jnp.log(0.5 * (1.0 + jax.scipy.special.erf(z)) + 1e-300)
 
 
+def _residual_statistics(obs, model, scale, valid):
+    """Use the same valid measurements and scales as the likelihood."""
+    count = jnp.sum(valid.astype(jnp.float64))
+    residual = jnp.where(valid, obs - model, 0.0) / jnp.where(valid, scale, 1.0)
+    fitted = jnp.where(count > 0, jnp.sum(residual**2), jnp.nan)
+    return {
+        "chi2": fitted,
+        "n_eff": count,
+        "reduced_chi2": fitted / jnp.maximum(count, 1.0),
+    }
+
+
 def photometric_loglike(
     pred_fluxes,
     obs_fluxes,
@@ -48,6 +60,8 @@ def photometric_loglike(
     agn_systematics_width=0.0,
     return_diagnostics=False,
     variability_component=None,
+    time_averaged_mask=(),
+    s_mean=None,
 ):
     """Evaluate the broadband photometric log-likelihood for one model state.
 
@@ -102,6 +116,10 @@ def photometric_loglike(
     variability_component : jax.Array, optional
         Band fluxes whose square, times the normalized excess variance, gives the
         variability variance. Defaults to ``agn_component`` (the legacy gray term).
+    time_averaged_mask : sequence of bool
+        Static mask selecting time averages in photometry order.
+    s_mean : float or jax.Array, optional
+        Fitted fractional total-flux error, required for time-averaged fluxes.
     """
     pred_fluxes = jnp.asarray(pred_fluxes, dtype=jnp.float64)
     obs_fluxes = jnp.asarray(obs_fluxes, dtype=jnp.float64)
@@ -140,7 +158,19 @@ def photometric_loglike(
     # Model-uncertainty terms scale with the model flux, as in GRAHSP
     # (dualsampler.chi2_with_norm: sys_variance = (sys_error * model_fluxes)**2).
     # The AGN-template mismatch is an independent contribution.
-    sys_variance = (systematics_width * pred_fluxes) ** 2 + (agn_systematics_width * agn_component) ** 2
+    total_width = systematics_width
+    agn_width = agn_systematics_width
+    if len(time_averaged_mask) and len(time_averaged_mask) != pred_fluxes.shape[-1]:
+        raise ValueError("time_averaged_mask must match the photometric band count")
+    if any(time_averaged_mask):
+        if s_mean is None:
+            raise ValueError("s_mean is required for time-averaged photometry")
+        # One fitted floor replaces all three contributions for time averages.
+        mean = jnp.asarray(time_averaged_mask)
+        total_width = jnp.where(mean, s_mean, systematics_width)
+        agn_width = jnp.where(mean, 0.0, agn_systematics_width)
+        var_variance = jnp.where(mean, 0.0, var_variance)
+    sys_variance = (total_width * pred_fluxes) ** 2 + (agn_width * agn_component) ** 2
     if nebular_line_component is not None:
         nebular_line_component = jnp.nan_to_num(nebular_line_component, nan=0.0, posinf=1.0e30, neginf=-1.0e30)
         nebular_line_sigma = jnp.expm1(
@@ -199,25 +229,10 @@ def photometric_loglike(
     if not return_diagnostics:
         return loglike
 
-    chi2_mask = jnp.asarray(data_mask, dtype=bool) & input_valid & auxiliary_valid & variance_valid
-    n_eff = jnp.sum(chi2_mask.astype(jnp.float64))
-    chi2_sum = jnp.sum(
-        jnp.where(
-            chi2_mask,
-            (obs_fluxes - pred_fluxes) ** 2 / jnp.maximum(total_variance, 1.0e-60),
-            0.0,
-        )
-    )
-    chi2 = jnp.where(n_eff > 0.0, chi2_sum, jnp.asarray(jnp.nan, dtype=jnp.float64))
-    reduced_chi2 = jnp.where(
-        n_eff > 0.0,
-        chi2_sum / jnp.maximum(n_eff, 1.0),
-        jnp.asarray(jnp.nan, dtype=jnp.float64),
-    )
+    chi2_mask = jnp.asarray(data_mask, dtype=bool) & ~jnp.asarray(upper_limits, dtype=bool) & input_valid & auxiliary_valid & variance_valid
     return loglike, {
-        "chi2": chi2,
-        "n_eff": n_eff,
-        "reduced_chi2": reduced_chi2,
+        **_residual_statistics(obs_fluxes, pred_fluxes, scale, chi2_mask),
+        "sigma_total": scale,
     }
 
 
@@ -321,22 +336,7 @@ def spectroscopic_loglike(
     if not return_diagnostics:
         return loglike
 
-    n_eff = jnp.sum(valid.astype(jnp.float64))
-    chi2_sum = jnp.sum(
-        jnp.where(
-            valid,
-            (obs_fluxes - pred_fluxes) ** 2 / jnp.maximum(variance, 1.0e-60),
-            0.0,
-        )
-    )
-    chi2 = jnp.where(n_eff > 0.0, chi2_sum, jnp.asarray(jnp.nan, dtype=jnp.float64))
-    reduced_chi2 = jnp.where(
-        n_eff > 0.0,
-        chi2_sum / jnp.maximum(n_eff, 1.0),
-        jnp.asarray(jnp.nan, dtype=jnp.float64),
-    )
     return loglike, {
-        "chi2": chi2,
-        "n_eff": n_eff,
-        "reduced_chi2": reduced_chi2,
+        **_residual_statistics(obs_fluxes, pred_fluxes, scale, valid),
+        "sigma_total": scale,
     }

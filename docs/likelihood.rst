@@ -73,10 +73,27 @@ with :math:`\nu_s` = ``spectrum_student_t_df`` (5). `Spectral likelihood`_
 describes the jitter terms, and :doc:`spectroscopy` the scale and the model.
 
 Points with a non-finite model, flux or variance add :math:`-10^6` each instead of a
-likelihood term, so invalid regions of parameter space are rejected. The reported
-``sed_chi2``, ``spectroscopy_chi2`` and ``joint_chi2`` are
-:math:`\sum r^2 / \sigma_{\rm eff}^2` over the detections and valid pixels, with
-the same variances (see :doc:`outputs`).
+likelihood term, so invalid regions of parameter space are rejected.
+
+For each model evaluation, ``sed_chi2`` sums squared residuals over photometric
+detections and ``spectroscopy_chi2`` over valid spectral pixels. Both use the
+model prediction and scale from the likelihood, including fitted per-band
+uncertainties and spectral jitter. Upper limits still enter the likelihood.
+The joint statistic adds both sums before dividing by the combined count.
+
+Plots report :math:`\chi^2/N`, the mean squared residual of the plotted model
+in likelihood-scale units, using the plotted subset. With posterior draws,
+this uses the median model and median scale at each point. It can differ
+from the median of the per-draw diagnostic.
+
+For Student t errors the scale differs from the standard deviation. At the
+true parameters the expected squared standardized residual for
+:math:`\nu > 2` is :math:`\nu/(\nu-2)`. These diagnostics have no parameter
+count subtraction and provide no formal goodness-of-fit p-value.
+
+Loading an older bundle with fixed diagnostic floors invalidates the stored
+diagnostics. Regenerate predictions from the saved draws and reassess quality
+thresholds before comparing them with older catalog values.
 
 Calibration and error-model terms
 ---------------------------------
@@ -142,6 +159,25 @@ The default Student-t likelihood (5 degrees of freedom) is more tolerant of outl
 catalog points than a Gaussian. Upper limits (``is_upper_limit``) use a one-sided
 likelihood. With the host-capture model, the data are compared with the
 aperture-captured model flux (see :doc:`photometry`).
+
+Mark each measurement averaged over multiple epochs with
+``PhotometryData.time_averaged``. All usable marked measurements in the fit
+share one fractional width ``s_mean``, regardless of passband. The prior
+is a normal distribution centered on 0.05 with standard deviation 0.02,
+truncated below at zero. A fit with no usable means has no such parameter.
+
+For a marked mean with total model flux :math:`F_i`, the term
+:math:`(s_{\rm mean} F_i)^2` replaces the usual systematics, AGN template
+mismatch and epoch variability contributions to the variance. The quoted
+uncertainty and other variance terms remain. The normalized likelihood,
+upper limits and residuals use the same scale. Ordinary measurements retain
+all their usual variance terms, including when observed in the same filter.
+
+Loading a historical posterior maps the original ``s_sdss`` draws to
+``s_mean`` and preserves their original scope. For those fits only marked
+SDSS rows used the width, or all five SDSS bands if the archive lacked
+temporal metadata. Archives missing required width draws retain their
+samples. Regenerating their predictions requires the original model.
 
 The variance terms in `Full likelihood`_:
 

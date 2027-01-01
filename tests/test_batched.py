@@ -52,8 +52,14 @@ def _chimera_contexts(tmp_path, monkeypatch, n=3):
     return [build_model_context(cfg) for cfg in _chimera_configs(tmp_path, monkeypatch, n)]
 
 
-def test_batched_log_density_matches_per_object_model(tmp_path, monkeypatch):
-    contexts = _chimera_contexts(tmp_path, monkeypatch)
+@pytest.mark.parametrize("use_mean", [False, True])
+def test_batched_log_density_matches_per_object_model(tmp_path, monkeypatch, use_mean):
+    configs = _chimera_configs(tmp_path, monkeypatch)
+    if use_mean:
+        for cfg in configs:
+            cfg.photometry.time_averaged = [True] + [False] * (len(cfg.photometry.fluxes) - 1)
+            assert cfg.photometry.time_averaged_mask[0]
+    contexts = [build_model_context(cfg) for cfg in configs]
     bctx = BatchedContext(contexts[:2])
     arrays, redshift = bctx.stack(contexts)
     batched_model = bctx.model()

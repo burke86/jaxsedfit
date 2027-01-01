@@ -323,18 +323,27 @@ Aperture, calibration, and likelihood outputs
    * - ``systematics_width``, ``agn_systematics_width``
      - fraction
      - Extra photometric uncertainty scales; log_systematics_width and log_agn_systematics_width use ln. The AGN term scales with the variable AGN contribution.
+   * - ``s_mean``
+     - fraction
+     - Shared fractional width for usable measurements marked ``time_averaged``, with a positive truncated Normal prior centered on 0.05 (scale 0.02).
+   * - ``photometry_sigma_total``
+     - mJy
+     - Effective fitted error scales in photometric band order.
    * - ``spectroscopy_loglike``
      - log probability
      - Spectroscopic log-likelihood contribution.
    * - ``sed_chi2``, ``spectroscopy_chi2``, ``joint_chi2``
      - dimensionless
-     - Sum of squared standardized residuals for the photometry, spectra, and their sum.
+     - Sum of squared residuals in fitted likelihood-scale units for detections, valid spectral pixels and their unweighted sum.
+   * - ``photometry_sigma_total``, ``spectrum_sigma_tot``
+     - mJy
+     - Per-band and per-pixel likelihood scales, including measurement errors. See :doc:`likelihood`.
    * - ``sed_n_eff``, ``spectroscopy_n_eff``, ``joint_n_eff``
-     - effective count
-     - Effective data counts used for each diagnostic.
+     - count
+     - Photometric detections, valid spectral pixels, and their sum, behind each diagnostic.
    * - ``sed_reduced_chi2``, ``spectroscopy_reduced_chi2``, ``joint_reduced_chi2``
      - dimensionless
-     - Corresponding chi2 divided by n_eff. These do not subtract the number of fitted parameters; they are diagnostics, not formal chi-square significance tests.
+     - Corresponding chi2 divided by the count of valid measurements. See :doc:`likelihood` for interpretation.
    * - ``transmitted_fraction_fluxes``
      - fraction per measurement
      - Band-projected attenuated/intrinsic direct-light ratio. Lightweight paths may return unity when this ratio is not needed.

@@ -67,8 +67,8 @@ Fit quality
 
 Every fit reports ``sed_chi2``, ``sed_n_eff`` and ``sed_reduced_chi2`` for the
 photometry, the ``spectroscopy_*`` equivalents for spectra, and ``joint_*`` sums.
-They are standardized-residual diagnostics, not the likelihood; :doc:`outputs`
-defines them.
+They are standardized-residual diagnostics with a fixed variance that does not
+depend on the fitted noise terms, not the likelihood; :doc:`outputs` defines them.
 
 Saving and loading
 ------------------
