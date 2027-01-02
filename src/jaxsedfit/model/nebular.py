@@ -96,6 +96,11 @@ def _cigale_nebular_correction(f_esc, f_dust):
     return jnp.clip((1.0 - escaped_or_dust) / (1.0 + alpha_1 / alpha_b * escaped_or_dust), 0.0, 1.0)
 
 
+def _stellar_transmission(wave, f_esc):
+    """Fraction of stellar light left after ionizing gas and heating H II region dust."""
+    return jnp.where(wave < 912.0, f_esc, 1.0)
+
+
 def _build_nebular_components(
     context: ModelContext,
     host_state: dict[str, Any],
@@ -281,7 +286,7 @@ def _build_nebular_components(
     line_lumin = line_lumin * emission_scale * line_scale
     lines_rest = lines_rest * emission_scale * line_scale
     continuum_rest = continuum_rest * emission_scale
-    absorption_rest = jnp.where(rest_wave < 912.0, -host_rest * (1.0 - f_esc), 0.0)
+    absorption_rest = -host_rest * (1.0 - _stellar_transmission(rest_wave, f_esc))
     return {
         "absorption_rest": absorption_rest,
         "lines_rest": lines_rest,

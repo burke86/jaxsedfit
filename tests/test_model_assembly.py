@@ -1510,6 +1510,51 @@ def test_differential_attenuation_dims_young_light_into_dust(monkeypatch):
     assert _site(on, "log_dust_luminosity_fit") > _site(off, "log_dust_luminosity_fit")
 
 
+@pytest.mark.parametrize("f_esc, f_dust", [(0.0, 0.2), (0.25, 0.3), (1.0, 0.0)])
+def test_birth_cloud_ionizing_budget_on_both_grids(monkeypatch, f_esc, f_dust):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False, spectroscopy_enabled=True, n_wave=256)
+    cfg.galaxy.differential_attenuation = True
+    pixels = np.array([800.0, 900.0, 911.0, 912.0, 913.0, 950.0, 1050.0])
+    cfg.spectroscopy = SpectroscopyData(
+        wave_obs=pixels * 1.05, fluxes=np.ones_like(pixels), errors=np.ones_like(pixels)
+    )
+    # Isolate the stellar budget. Turning off emission alone retains ionizing absorption.
+    cfg.nebular.emission = False
+    data = {"log_ebv_gal": _log_positive(0.02), "dust_alpha": np.array(2.0)}
+    if 0.0 < f_esc < 1.0:
+        # Exercise sampled values distinct from both configuration defaults.
+        cfg.prior_config.nebular.f_esc = dist.Normal(0.2, 0.1)
+        cfg.prior_config.nebular.f_dust = dist.Normal(0.5, 0.1)
+        data["nebular_f_esc"] = np.array(f_esc)
+        data["nebular_f_dust_fraction"] = np.array(f_dust / (1.0 - f_esc))
+    else:
+        cfg.nebular.f_esc = f_esc
+        cfg.nebular.f_dust = f_dust
+    cfg.nebular.enabled = False
+    clear = _deterministic_trace(build_model_context(cfg), data)
+    cfg.nebular.enabled = True
+    context = build_model_context(cfg)
+    tr = _deterministic_trace(context, data)
+    wave = np.asarray(context.rest_wave)
+    for site, grid in (("host_rest_sed", wave), ("spec_host_model_fluxes", pixels)):
+        reference = _site(clear, site)
+        assert np.any(reference[grid < 912.0] > 0.0)
+        np.testing.assert_allclose(_site(tr, site), reference * np.where(grid < 912.0, f_esc, 1.0), rtol=1e-8)
+
+    # Integrate both screens independently of the model's internal dust terms.
+    basis = context.host_basis_jax
+    mass = _site(tr, "formed_stellar_mass") * _site(tr, "host_ssp_weights")
+    stars = np.einsum("ij,ijk->k", mass, np.asarray(basis.rest_llambda)) * float(basis.rest_llambda_scale)
+    ionizing = np.sum(mass * np.asarray(basis.ly_lum_per_msun))
+    assert ionizing > 0.0
+    for model, escape, direct in ((clear, 1.0, 0.0), (tr, f_esc, f_dust)):
+        incident = stars * np.where(wave < 912.0, escape, 1.0)
+        absorbed = np.trapezoid(incident - _site(model, "host_rest_sed"), wave)
+        dust = 10.0 ** _site(model, "log_dust_luminosity_fit")
+        np.testing.assert_allclose(dust, absorbed + direct * ionizing, rtol=1e-8)
+
+
 def test_spectrum_agn_variability_factor_is_bluer_when_brighter():
     from jaxsedfit.model.agn_variability import _spectrum_agn_variability_factor
 
