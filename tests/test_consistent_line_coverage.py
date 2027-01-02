@@ -420,11 +420,13 @@ def _continuum_minus_disc(tr):
 
 
 def test_agn_continuum_equals_disc_under_host_capture(fake_ssp, monkeypatch):
-    """With host capture the native narrow lines are removed exactly as included."""
+    """With host capture the full compact narrow lines are replaced exactly."""
     _, tr, _ = _run(_config(host_capture=True), monkeypatch)
     total = _site(tr, "agn_narrow_line_fluxes_total")
     captured = _site(tr, "captured_agn_narrow_line_fluxes")
-    assert np.any(total > 0.0) and np.any(captured < 0.99 * total), "host capture must be active here"
+    assert np.any(total > 0.0)
+    np.testing.assert_array_equal(captured, total)
+    assert np.any(_site(tr, "host_capture_fraction_fluxes") < 0.99)
     scale = np.max(np.abs(_site(tr, "disk_fluxes")))
     np.testing.assert_allclose(_continuum_minus_disc(tr), 0.0, atol=1e-12 * scale)
 
@@ -434,9 +436,10 @@ def test_native_lines_not_corrected_without_local_line_photometry(fake_ssp, monk
     _, tr, _ = _run(_config(host_capture=True, local_lines=False), monkeypatch)
     total = _site(tr, "agn_narrow_line_fluxes_total")
     captured = _site(tr, "captured_agn_narrow_line_fluxes")
-    assert np.any(total > 0.0) and np.any(captured < 0.99 * total)
-    # The AGN flux keeps the coarse native lines (broad plus captured narrow);
-    # it must not gain the uncaptured narrow flux on top.
+    assert np.any(total > 0.0)
+    np.testing.assert_array_equal(captured, total)
+    # The AGN flux keeps the coarse native lines (broad plus compact narrow);
+    # it must not count the narrow flux twice.
     native_in_agn = _site(tr, "line_bl_fluxes") + captured
     scale = np.max(np.abs(_site(tr, "disk_fluxes")))
     np.testing.assert_allclose(_continuum_minus_disc(tr), native_in_agn, atol=1e-9 * scale)

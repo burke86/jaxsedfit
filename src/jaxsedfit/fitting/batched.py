@@ -626,6 +626,10 @@ def _batch_signature(cfg: FitConfig) -> str:
     if cfg.photometry is not None and cfg.photometry.time_averaged is not None:
         # Missing data can remove the last usable mean and its latent width.
         data["photometry"]["time_averaged"] = cfg.photometry.time_averaged_mask
+    # Numeric contrast measurements are stacked with the other context leaves.
+    contrast = (data["photometry"] or {}).get("aperture_contrast")
+    if contrast is not None:
+        data["photometry"]["aperture_contrast"] = contrast["filter_name"]
     data.pop("output", None)
     return json.dumps(data, sort_keys=True, default=repr)
 

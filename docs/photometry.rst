@@ -86,15 +86,15 @@ free captured fraction.
 
 The model builds the intrinsic source first, then gives each measurement its own
 captured fraction :math:`\eta` of the **extended** components: stellar light, host
-dust, nebular emission and narrow-line emission. The **compact** components, the AGN
-continuum and broad-line emission, are always fully captured. The model flux in
+dust and stellar nebular emission. The **compact** components, the AGN
+continuum and its broad- and narrow-line emission, are fully captured. The model flux in
 band :math:`b` is
 
 .. math::
 
    F_b^{\rm model} = F_b^{\rm compact} + \eta_b F_b^{\rm extended}.
 
-The captured fraction depends on an effective radius :math:`r_b` of the
+For circular apertures, the captured fraction depends on an effective radius :math:`r_b` of the
 measurement and on one fitted host size :math:`r_{\rm host}`, the radius at which
 half the extended light is captured:
 
@@ -109,7 +109,11 @@ measurement's radius comes from its metadata and ``photometry_method``:
 
 * with ``aperture_diameter_arcsec``, :math:`r_b` is half the diameter;
 * otherwise, with ``psf_fwhm_arcsec``, :math:`r_b` is the Gaussian PSF's effective
-  radius, :math:`\sqrt{2}\,{\rm FWHM}/2.355 \approx 0.6\,{\rm FWHM}`;
+  radius, :math:`\sqrt{2}\,{\rm FWHM}/2.355 \approx 0.6\,{\rm FWHM}`. For PSF
+  photometry this gives the host fraction recovered by a centered Gaussian PSF
+  fit, :math:`\eta_b = 1 - a\,e^{a} E_1(a)` with
+  :math:`a = r_{\rm host}^2 / (2 r_b^2)`. Bands explicitly identified as
+  aperture or fiber measurements still use the physical circular capture law.
 * bands whose ``photometry_method`` is a total-light measurement (``profile``,
   ``auto``, ``model``, ``cmodel`` or ``petrosian``) capture all the extended light,
   :math:`\eta_b = 1`, whatever their sizes;
@@ -149,3 +153,41 @@ A spectrum gets its own capture fraction in the same way, from the
 with neither captures all the light. :doc:`spectroscopy` describes the other
 spectrum calibration terms, and :doc:`likelihood` lists all calibration and
 error-model terms.
+
+Same-visit aperture contrast
+----------------------------
+
+A circular aperture and a PSF fit on the same image can constrain the host
+size. Supply their difference in observed mJy after calibrating the aperture
+to a point source. The filter must appear exactly once in the photometry.
+For example, with a 3 arcsec diameter aperture in the SDSS i band,
+
+.. code-block:: python
+
+   from jaxsedfit import ApertureContrast
+
+   cfg.photometry.aperture_contrast = ApertureContrast(
+       filter_name="i_sdss",
+       difference_mjy=aperture_mjy / star_fraction - psf_mjy,
+       scale_mjy=contrast_scale_mjy,
+       point_source_fraction=star_fraction,
+       psf_fwhm_arcsec=visit_fwhm_arcsec,
+       diameter_arcsec=3.0,
+   )
+
+Measure ``star_fraction`` as the aperture-to-PSF flux ratio of nearby stars.
+The aperture may have been smoothed, so the model infers its Gaussian blur
+from this ratio and uses the visit FWHM separately for the PSF fit.
+The compact source cancels. The prediction is the total host flux in the
+observed frame times the difference between the two calibrated host responses.
+If the fit corrects for Milky Way extinction, it restores that attenuation
+for this prediction. Request ``aperture_contrast_mjy`` as an extra prediction site.
+
+A supplied contrast requires a fitted host and active host capture. It adds a
+normalized Student-t log likelihood with four degrees of freedom to the
+photometric likelihood. The band-only chi-square diagnostics stay unchanged.
+Supply the scale of the **difference**, accounting for correlated aperture and
+PSF errors and uncertainty in the stellar calibration. For a Student-t with
+four degrees of freedom the standard deviation is the scale times the square
+root of two. Exclude that visit from the corresponding mean flux and error.
+The model assumes the contrast is independent of the remaining photometry.
