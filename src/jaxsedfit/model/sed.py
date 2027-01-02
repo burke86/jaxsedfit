@@ -11,6 +11,7 @@ import numpyro.distributions as dist
 from ..context.build import ModelContext
 from ..spectral.reparameterization import TruncatedLogNormal
 from ..spectral.results import SpectralSites
+from . import broad_lines
 from .agn import (
     _balmer_continuum_jax,
     _native_balmer_series,
@@ -1127,6 +1128,11 @@ def evaluate_photometric_state(
     spectral_balmer_photometry = jnp.zeros_like(pred_fluxes)
     spectral_extrapolated_broad_photometry = jnp.zeros_like(pred_fluxes)
     spectral_broad_photometry = jnp.zeros_like(pred_fluxes)
+    need_broad_groups = include_components or force_component_fluxes
+    if need_broad_groups:
+        spectral_broad_group_photometry = jnp.zeros(
+            (pred_fluxes.shape[0], len(broad_lines.BROAD_LINE_GROUPS)), dtype=pred_fluxes.dtype
+        )
     spectral_custom_broad_photometry = jnp.zeros_like(pred_fluxes)
     spectral_extrapolated_narrow_photometry = jnp.zeros_like(pred_fluxes)
     spectral_extrapolated_broad_lumin = jnp.zeros_like(line_wave)
@@ -1506,14 +1512,22 @@ def evaluate_photometric_state(
             ):
                 active_bal_component_config = component_config
             coverage_kwargs = {} if line_coverage is None else {"coverage": line_coverage}
-            spectral_broad_photometry = _project_spectral_line_state_filters(
+            spectral_broad_projection = _project_spectral_line_state_filters(
                 context,
                 spectral_state,
                 redshift,
                 broad_only=True,
                 component_cfg=active_bal_component_config,
                 component_weight=component_weight,
+                return_per_line=need_broad_groups,
             )
+            if need_broad_groups:
+                spectral_broad_photometry, direct_per_line = spectral_broad_projection
+                spectral_broad_group_photometry = broad_lines._spectral_broad_group_fluxes(
+                    direct_per_line, component_config
+                )
+            else:
+                spectral_broad_photometry = spectral_broad_projection
             spectral_narrow_photometry_total = _project_spectral_line_state_filters(
                 context, spectral_state, redshift, broad_only=False, component_weight=component_weight
             )
@@ -1583,7 +1597,7 @@ def evaluate_photometric_state(
                 # CIGALE amplitude convention (lambda L_lambda / 5100 A),
                 # which would multiply these fluxes by ~5100*sqrt(2).
                 # Use the flux-conserving integrated-luminosity projector.
-                spectral_extrapolated_broad_photometry = _project_integrated_local_line_filters(
+                spectral_extrapolated_broad_projection = _project_integrated_local_line_filters(
                     context,
                     line_wave,
                     spectral_extrapolated_broad_lumin,
@@ -1594,7 +1608,16 @@ def evaluate_photometric_state(
                     igm,
                     spectral_state=spectral_state,
                     spectral_component_cfg=active_bal_component_config,
+                    return_per_line=need_broad_groups,
                 )
+                if need_broad_groups:
+                    spectral_extrapolated_broad_photometry, extrap_per_line = spectral_extrapolated_broad_projection
+                    spectral_broad_group_photometry = (
+                        spectral_broad_group_photometry
+                        + broad_lines._group_broad_line_fluxes(extrap_per_line, getattr(context.templates, "line_names", None))
+                    )
+                else:
+                    spectral_extrapolated_broad_photometry = spectral_extrapolated_broad_projection
                 spectral_extrapolated_narrow_total = _project_integrated_local_line_filters(
                     context,
                     line_wave,
@@ -1995,6 +2018,10 @@ def evaluate_photometric_state(
     numpyro.deterministic("spectral_extrapolated_feii_photometry", spectral_extrapolated_feii_photometry)
     numpyro.deterministic("spectral_balmer_photometry", spectral_balmer_photometry)
     numpyro.deterministic("spectral_extrapolated_broad_photometry", spectral_extrapolated_broad_photometry)
+    if need_broad_groups:
+        # Custom components have no native family label.
+        grouped = spectral_broad_group_photometry.at[:, -1].add(spectral_custom_broad_photometry)
+        numpyro.deterministic("spectral_broad_group_photometry", grouped)
     numpyro.deterministic("spectral_extrapolated_narrow_photometry", spectral_extrapolated_narrow_photometry)
     numpyro.deterministic("spectral_custom_continuum_photometry", spectral_custom_continuum_photometry)
     numpyro.deterministic("spectral_photometry_adjustment", spectral_photometry_adjustment)

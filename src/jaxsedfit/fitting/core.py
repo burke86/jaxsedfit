@@ -1018,6 +1018,7 @@ class JAXSEDFit:
             "spectral_extrapolated_feii_photometry",
             "spectral_balmer_photometry",
             "spectral_extrapolated_broad_photometry",
+            "spectral_broad_group_photometry",
             "spectral_extrapolated_narrow_photometry",
             "spectral_line_obs_sed",
             "spectral_feii_obs_sed",

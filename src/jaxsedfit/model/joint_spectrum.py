@@ -641,6 +641,7 @@ def _project_spectral_line_state_filters(
     broad_only=None,
     component_cfg=None,
     component_weight=None,
+    return_per_line=False,
 ):
     """Project sampled log-wavelength Gaussians using flux-conserving local grids.
 
@@ -650,7 +651,10 @@ def _project_spectral_line_state_filters(
     amps = jnp.asarray(state.get("line_amp_per_component", jnp.zeros(0)), dtype=jnp.float64)
     n_filters = context.packed_filter_curves_jax.wave.shape[0]
     if not amps.size:
-        return jnp.zeros((n_filters,), dtype=jnp.float64)
+        total = jnp.zeros((n_filters,), dtype=jnp.float64)
+        if return_per_line:
+            return total, jnp.zeros((n_filters, 0), dtype=jnp.float64)
+        return total
     if component_weight is not None:
         amps = amps * jnp.asarray(component_weight, dtype=jnp.float64)
     mus = jnp.asarray(state["line_mu_per_component"], dtype=jnp.float64)
@@ -689,7 +693,9 @@ def _project_spectral_line_state_filters(
             )
     conversion = 1.0e-10 / 299792458.0 * 1.0e29
     flambda = fnu / jnp.maximum(conversion * obs_line_wave**2, 1.0e-30)
-    return _project_local_grid_filters(context, obs_line_wave, flambda)
+    return _project_local_grid_filters(
+        context, obs_line_wave, flambda, return_per_line=return_per_line
+    )
 
 
 # Relative wavelength tolerance for matching an SED template line to a fitted
