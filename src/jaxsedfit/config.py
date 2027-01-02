@@ -199,25 +199,11 @@ class FilterSet:
     curves: Sequence[FilterCurve] = field(default_factory=list)
 
 
-FEII_TEMPLATE_NAME = "jaxqsofit"
-_REMOVED_FEII_TEMPLATE_NAMES = ("BruhweilerVerner08",)
+FEII_TEMPLATE_NAME = "composite_with_full_Tsuzuki06_UV_2200_3500"
 
 
 def _check_feii_template_name(name: str) -> None:
-    """Raise a clear error for a removed built-in Fe II template name.
-
-    Parameters
-    ----------
-    name : str
-        ``FeIITemplate.name`` of a template given without inline arrays.
-    """
-    if str(name) in _REMOVED_FEII_TEMPLATE_NAMES:
-        raise ValueError(
-            f"The Fe II template {name!r} was removed. The only built-in Fe II template is now "
-            f"{FEII_TEMPLATE_NAME!r} (the jaxqsofit UV + optical composite); drop "
-            "agn.feii_template.name to use it, or pass inline agn.feii_template wave/lumin arrays. "
-            "Results saved with the old template need an earlier jaxsedfit release."
-        )
+    """Validate the built-in Fe II template name when no inline arrays are supplied."""
     if str(name) != FEII_TEMPLATE_NAME:
         raise ValueError(
             f"Unsupported Fe II template {name!r}. Provide inline agn.feii_template "
@@ -229,11 +215,11 @@ def _check_feii_template_name(name: str) -> None:
 class FeIITemplate:
     """Fe II template configuration or inline template data.
 
-    Without inline arrays, ``name`` must be ``"jaxqsofit"``: the jaxqsofit
-    (PyQSOFit) composite of the Vestergaard & Wilkes (2001), Salviander et
-    al. (2007) and Tsuzuki et al. (2006) UV template and the Boroson & Green
-    (1992) optical template. With inline ``wave``/``lumin`` arrays ``name`` is
-    only a label. ``wavelength_unit`` is required for inline ``wave`` values.
+    The default combines Vestergaard & Wilkes (2001) below 2200 A, Tsuzuki
+    et al. (2006) from 2200 to 3500 A and Boroson & Green (1992) in the
+    optical. Without inline arrays, use FEII_TEMPLATE_NAME. With inline
+    ``wave``/``lumin`` arrays ``name`` is only a label.
+    ``wavelength_unit`` is required for inline ``wave`` values.
     Supported values are ``angstrom``, ``nm``, and ``micron`` (plus common
     aliases).
     """
@@ -481,9 +467,9 @@ class AGNConfig:
             self.line_activation_rest = (lo, hi)
 
     def validate(self) -> None:
-        """Validate inline template units and array shapes."""
+        """Validate the Fe II template name or inline data and check template units and shapes."""
         allowed_units = {"angstrom", "angstroms", "aa", "a", "nm", "nanometer", "nanometers", "um", "micron", "microns"}
-        if self.feii_template.wave is None and str(self.feii_template.name) in _REMOVED_FEII_TEMPLATE_NAMES:
+        if self.feii_template.wave is None:
             _check_feii_template_name(self.feii_template.name)
         for label, template in (("feii_template", self.feii_template), ("emission_line_template", self.emission_line_template)):
             unit = None if template.wavelength_unit is None else str(template.wavelength_unit).strip().lower()

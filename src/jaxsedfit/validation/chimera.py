@@ -158,7 +158,7 @@ def _build_chimera_filter_set() -> FilterSet:
 
 
 def _load_vendored_feii_template_inline() -> FeIITemplate:
-    """Return the built-in jaxqsofit Fe II template as inline arrays."""
+    """Return the default Fe II template as inline arrays."""
     cache_key = "feii::vendored"
     cached = _BENCHMARK_RESOURCE_CACHE.get(cache_key)
     if cached is not None:

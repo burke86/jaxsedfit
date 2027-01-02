@@ -30,6 +30,12 @@ curl -L -o tempdata.h5 https://portal.nersc.gov/project/hacc/aphearin/DSPS_data/
 
 The second command downloads a continuum-only DSPS SSP template file, which you pass as `cfg.galaxy.dsps_ssp_fn`. Milky Way dereddening also needs the SFD dust maps; see the [installation page](https://jaxsedfit.readthedocs.io/en/latest/installation.html).
 
+The default Fe II composite uses the full [Tsuzuki et al. (2006) UV table](https://www.ioa.s.u-tokyo.ac.jp/~kkawara/quasars/uvtemp.tab).
+On first use JAXSEDFit downloads and verifies it before building the model.
+For offline or parallel runs, run `python -m jaxsedfit.context.tsuzuki` once
+on a connected host and share or copy `${XDG_CACHE_HOME:-$HOME/.cache}/jaxsedfit/uvtemp.tab`
+to the workers' cache. A missing or invalid table stops the fit if it cannot be verified.
+
 ## Example
 
 ```python

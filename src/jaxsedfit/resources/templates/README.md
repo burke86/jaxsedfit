@@ -36,8 +36,11 @@ The `dale2014/` subdirectory has its own provenance note.
     rest wavelength [A] and f_lambda [erg/s/cm2/A]; 106 km/s pixels.
     Wavelengths in air (Fe II peaks sit at their air wavelengths); jaxsedfit
     converts them to vacuum when loading.
+  - The default replaces 2200–3500 Å after constructing the gap with
+    [Tsuzuki et al. (2006), Fig. 7](https://www.ioa.s.u-tokyo.ac.jp/~kkawara/quasars/).
+    The full UV table is downloaded separately and verified in `context/tsuzuki.py`.
   - How they are combined and normalized: `_load_vendored_feii_template` in
-    `preload.py` and the Fe II template section of `docs/agn.rst`.
+    `context/templates.py` and the Fe II template section of `docs/agn.rst`.
   - License: PyQSOFit is distributed under GPL-3.0; jaxqsofit ships no
     license file. Local license copy:
     [GPL-3.0.txt](../../../../LICENSES/GPL-3.0.txt); notice in
