@@ -114,16 +114,22 @@ def test_igm_redshift_table_gradient_is_finite(fake_ssp):
 
 
 def test_uniform_filter_grid_matches_native_interpolation(fake_ssp):
+    from dataclasses import replace
+
     ctx = build_model_context(_config())
     curves = ctx.packed_filter_curves_jax
     obs = jnp.asarray(np.random.default_rng(4).uniform(2500.0, 9500.0, (40, 9)))
     native = jax.vmap(lambda w, t: jnp.interp(obs, w, t, left=0.0, right=0.0))(curves.wave, curves.transmission)
     fast = _packed_filter_transmission(curves, obs)
     assert fast.shape == native.shape
-    np.testing.assert_allclose(fast, native, rtol=1e-9, atol=1e-12)  # uniformly sampled curves: exact
+    # The smoothed lookup leaves linear segments outside knot neighborhoods unchanged.
+    pos = (obs[None] - curves.uniform_wave0[:, None, None]) / curves.uniform_dwave[:, None, None]
+    away = jnp.abs(pos - jnp.round(pos)) > 0.125
+    np.testing.assert_allclose(fast[away], native[away], rtol=1e-9, atol=1e-12)
+    smooth_native = _packed_filter_transmission(replace(curves, uniform_transmission=None), obs)
+    np.testing.assert_allclose(fast, smooth_native, rtol=1e-9, atol=1e-12)
     flux = jnp.asarray(np.random.default_rng(5).uniform(0.5, 1.5, obs.shape))
     obs_sorted = jnp.sort(obs, axis=1)
-    from dataclasses import replace
 
     slow = _project_local_grid_filters(replace(ctx, packed_filter_curves_jax=replace(curves, uniform_transmission=None)), obs_sorted, flux)
     np.testing.assert_allclose(_project_local_grid_filters(ctx, obs_sorted, flux), slow, rtol=1e-9)

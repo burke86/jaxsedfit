@@ -12,7 +12,7 @@ from ..config import FitConfig
 from ..data.filters import (
     _package_resource_path,
 )
-from .bandpasses import LoadedFilter, _attenuation_curve_np
+from .bandpasses import LoadedFilter, _attenuation_curve_np, _uniform_filter_grids, _uniform_line_transmission
 from .util import _trapezoid_weights_axis1
 
 
@@ -397,6 +397,7 @@ def _build_fixed_local_nebular_line_projection_cache_jax(
     fixed_igm = np.asarray(fixed_igm, dtype=float)
     rest_wave = np.geomspace(cfg.galaxy.rest_wave_min, cfg.galaxy.rest_wave_max, cfg.galaxy.n_wave).astype(float)
 
+    grids = _uniform_filter_grids(filters) if n_filters else None
     for iw, width in enumerate(width_grid):
         fwhm_wave = np.maximum(line_wave * float(width) / 299792.458, 1.0e-8)
         sigma = fwhm_wave / (2.0 * np.sqrt(2.0 * np.log(2.0)))
@@ -409,11 +410,14 @@ def _build_fixed_local_nebular_line_projection_cache_jax(
         igm_local = np.interp(rest_line_wave, rest_wave, fixed_igm, left=0.0, right=0.0)
         obs_line_wave = rest_line_wave * (1.0 + float(redshift))
         trap_weights = _trapezoid_weights_axis1(obs_line_wave)
+        if grids is None:
+            continue
+        transmissions = _uniform_line_transmission(obs_line_wave, *grids, xp=np)
         for ifilt, filt in enumerate(filters):
             filt_wave = np.asarray(filt.wave, dtype=float)
             filt_trans = np.clip(np.asarray(filt.native_transmission, dtype=float), 0.0, None)
             denom = max(float(np.trapezoid(filt_trans, filt_wave)), 1.0e-30)
-            trans = np.interp(obs_line_wave, filt_wave, filt_trans, left=0.0, right=0.0)
+            trans = transmissions[ifilt]
             conv = 1.0e-10 / 299792458.0 * 1.0e29 * float(filt.effective_wavelength) ** 2
             projection_weight[iw, ifilt] = conv * trap_weights * trans * igm_local / denom / distance_scale
 
