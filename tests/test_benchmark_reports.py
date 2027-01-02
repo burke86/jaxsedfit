@@ -46,7 +46,7 @@ def test_perf_report_fails_only_slowdowns_beyond_the_noise():
     bench = _load("jaxsedfit_pr_benchmark")
 
     def records(ms, compile_s=2.0):
-        return [{"sha": "abcdef0", "ms_per_eval": m, "compile_s": compile_s, "log_density": -1.0} for m in ms]
+        return [{"peak_mib": 100, "sha": "abcdef0", "ms_per_eval": m, "compile_s": compile_s, "log_density": -1.0} for m in ms]
 
     base = records([1.00, 1.01, 0.99, 1.00, 1.02])
     _, failures = bench.render_report(base, records([1.30, 1.31, 1.29, 1.30, 1.32]))

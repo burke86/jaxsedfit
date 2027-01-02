@@ -56,6 +56,7 @@ jobs:
       - name: Run benchmarks (alternating base and PR)
         id: bench
         env:
+          MPLBACKEND: Agg
           MPLCONFIGDIR: ${{ runner.temp }}/matplotlib
           BASE_SHA: ${{ github.event.pull_request.base.sha || 'main' }}
           PR_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -64,23 +65,33 @@ jobs:
           bench="python benchmark-head/benchmarks/jaxsedfit_pr_benchmark.py"
           run_all() {
             for i in 1 2 3 4 5; do
-              PYTHONPATH=benchmark-base/src ${bench} measure --label base --sha "${BASE_SHA}" \
+              # Full fits on two pairs, retaining five pairs for the original gates.
+              fits=()
+              if (( i <= 2 )); then fits=(--chimera); fi
+              PYTHONPATH=benchmark-base/src ${bench} measure "${fits[@]}" --label base --sha "${BASE_SHA}" \
                 --dsps-ssp-fn tempdata.h5 --output "benchmark-artifacts/runs/base-${i}.json" || return 1
-              PYTHONPATH=benchmark-head/src ${bench} measure --label pr --sha "${PR_SHA}" \
+              PYTHONPATH=benchmark-head/src ${bench} measure "${fits[@]}" --label pr --sha "${PR_SHA}" \
                 --dsps-ssp-fn tempdata.h5 --output "benchmark-artifacts/runs/pr-${i}.json" || return 1
             done
           }
           status=0
           if run_all; then
-            ${bench} report --base "benchmark-artifacts/runs/base-*.json" --pr "benchmark-artifacts/runs/pr-*.json" \
+            ${bench} report --require-fit-pairs 2 --base "benchmark-artifacts/runs/base-*.json" --pr "benchmark-artifacts/runs/pr-*.json" \
               --output benchmark-artifacts/output || status=$?
           else
             status=1
             printf '### jaxsedfit PR benchmark: ❌ error\n\nA benchmark run crashed; see the [workflow log](%s).\n' \
               "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" > benchmark-artifacts/output
           fi
-          cat benchmark-artifacts/output >> "${GITHUB_STEP_SUMMARY}"
+          if [[ ! -s benchmark-artifacts/output ]]; then
+            echo "### jaxsedfit PR benchmark: ❌ invalid measurements, see workflow log" > benchmark-artifacts/output
+            status=1
+          fi
           echo "status=${status}" >> "${GITHUB_OUTPUT}"
+
+      - name: Write the workflow summary
+        if: always() && hashFiles('benchmark-artifacts/output') != ''
+        run: cat benchmark-artifacts/output >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Store PR number
         if: always() && github.event_name == 'pull_request'
