@@ -83,17 +83,18 @@ def test_curve_gradient_in_delta_is_finite():
         assert np.all(np.isfinite(g))
 
 
-def test_biattenuation_default_is_unchanged_and_noll_splits_host_and_agn_screens():
+def test_biattenuation_uses_total_or_mixed_screens():
     wave = np.geomspace(912.0, 5.0e4, 300)
     gal, agn = np.ones_like(wave), 2.0 * np.ones_like(wave)
     curve = _grahsp(wave)
     gal_att, agn_att, _, _ = _apply_biattenuation(wave, gal, agn, 0.3, 0.5, -1.2, -3.0, 1.2, GRAHSP_BIATTENUATION_BREAK_A)
     np.testing.assert_allclose(gal_att, gal * 10 ** (-0.4 * 0.3 * curve), rtol=1e-12)
-    np.testing.assert_allclose(agn_att, agn * 10 ** (-0.4 * 0.8 * curve), rtol=1e-12)
+    np.testing.assert_allclose(agn_att, agn * 10 ** (-0.4 * 0.5 * curve), rtol=1e-12)
 
     noll = np.asarray(_noll2009_attenuation_curve(wave, -0.3))
     gal_att, agn_att, _, dust = _apply_biattenuation(
-        wave, gal, agn, 0.3, 0.5, -1.2, -3.0, 1.2, GRAHSP_BIATTENUATION_BREAK_A, noll_delta=-0.3
+        wave, gal, agn, DustScreen(0.3, 0., -0.3), DustScreen(0.3, 0.5, -0.3),
+        -1.2, -3.0, 1.2, GRAHSP_BIATTENUATION_BREAK_A,
     )
     np.testing.assert_allclose(gal_att, gal * 10 ** (-0.4 * 0.3 * noll), rtol=1e-12)
     np.testing.assert_allclose(agn_att, agn * 10 ** (-0.4 * (0.3 * noll + 0.5 * curve)), rtol=1e-12)

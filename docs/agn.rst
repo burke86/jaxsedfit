@@ -107,8 +107,8 @@ torus whose luminosity is tied to the disk's.
 :math:`L_\lambda \propto \lambda^{\texttt{pl\_slope}}` redward of the bend at
 ``pl_bend_loc`` (about 1000 Å) and :math:`\propto \lambda^{\texttt{uv\_slope}}`
 blueward of it, with the bend's sharpness set by ``pl_bend_width`` and an exponential
-cutoff, :math:`1 - e^{-\lambda_c / \lambda}`, at :math:`\lambda_c = 10^5` Å. Both
-dust screens attenuate the disk (see `AGN luminosity and reddening`_).
+cutoff, :math:`1 - e^{-\lambda_c / \lambda}`, at :math:`\lambda_c = 10^5` Å.
+For disk attenuation see `AGN luminosity and reddening`_.
 
 **Torus.** The torus is two log-normal dust bumps, cool and hot, with a silicate
 feature:
@@ -155,7 +155,7 @@ feature:
 The hot bump dominates the torus from about 1 to 5 µm rest frame and the cool bump
 in the mid-infrared. The torus is not energy-balanced: its luminosity scales with
 the *intrinsic* disk luminosity through ``fcov``, independently of the light the
-nuclear screen ``ebv_agn`` absorbs. Its own obscuration is part of the template, so
+AGN screen ``ebv_agn`` absorbs. Its own obscuration is part of the template, so
 it sees only the host screen ``ebv_gal``.
 
 Because the disk and torus share ``agn_amp``, the torus is the main infrared
@@ -166,13 +166,25 @@ stars.
 AGN luminosity and reddening
 ----------------------------
 
-The disk, Fe II, Balmer continuum and AGN emission lines pass through two dust
-screens: the host galaxy's (``ebv_gal``, which also attenuates the stars) and an
-additional nuclear one (``ebv_agn``). The torus sees only the host screen. The AGN
-luminosities therefore come in two versions:
+For Type 1 AGNs, ``ebv_agn`` is the total line-of-sight E(B−V) for the disk,
+Fe II, Balmer continuum and native AGN emission lines. These components use
+the GRAHSP curve once. The integrated host reddening ``ebv_gal`` describes the
+stars and can differ from the reddening toward the nucleus. The default prior
+on ``ebv_agn`` is a half Student t with four degrees of freedom and scale
+0.03 mag, truncated at 3 mag. The model samples its natural logarithm.
+Overriding ``cfg.prior_config.agn.ebv_agn`` or ``log_ebv_agn`` changes the
+prior while preserving this geometry.
+
+For Types 2 and 3, ``ebv_agn`` is additional nuclear reddening on top of the
+host screen. The torus sees only the host screen for all types.
+
+Earlier Type 1 fits used ``ebv_agn`` for additional nuclear reddening. Use the
+original version to replay those fits or refit with the new model.
+
+The AGN luminosities come in two versions:
 
 ``dereddened``
-   Corrected for both screens: the intrinsic luminosity of the model.
+   The intrinsic luminosity before attenuation.
    ``log_agn_bol_luminosity_fit`` is this version.
 
 ``attenuated``
@@ -191,7 +203,7 @@ luminosities therefore come in two versions:
    * - ``log_agn_bol_luminosity_dereddened_fit``, ``log_agn_bol_luminosity_attenuated_fit``
      - :math:`9.26\,\lambda L_{5100}`, in log10(W)
    * - ``agn_transmission_5100_fit``
-     - Fraction of the AGN light at 5100 Å that passes both screens
+     - Fraction of the AGN light at 5100 Å transmitted along the line of sight
 
 The attenuated value is the dereddened one times ``agn_transmission_5100_fit``.
 Luminosities are in W; add 7 to the logarithms for erg s\ :sup:`-1`.

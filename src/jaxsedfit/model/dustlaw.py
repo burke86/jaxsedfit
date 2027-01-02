@@ -1,4 +1,4 @@
-"""Continuous extension of the default reddening prior down to zero."""
+"""Logarithmic reddening priors for the galaxy and AGN."""
 
 import jax
 import jax.numpy as jnp
@@ -56,3 +56,36 @@ class ExtendedLogEBV(dist.Distribution):
     def log_prob(self, value):
         log_density = jnp.minimum(value - _BREAK, 0.0) - np.log(_NORM)
         return jnp.where(value < _UPPER, log_density, -jnp.inf)
+
+
+class LogHalfStudentT4(dist.Distribution):
+    """Distribution of ln E for E ~ half Student-t(4, scale) truncated to (0, 3).
+
+    For y = E / hypot(E, 2 scale), the half-t CDF is (3 y - y**3) / 2.
+    Its analytic inverse avoids numerical quantile solves inside JAX.
+    """
+
+    arg_constraints = {}
+    pytree_aux_fields = ("scale", "mass")
+    support = constraints.less_than(float(np.log(3.0)))
+
+    def __init__(self, scale):
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError("scale must be finite and positive")
+        self.scale = float(scale)
+        y = 3.0 / np.hypot(3.0, 2 * self.scale)
+        self.mass = float(0.5 * y * (3.0 - y**2))
+        super().__init__()
+
+    def sample(self, key, sample_shape=()):
+        u = jax.random.uniform(key, sample_shape)
+        # Keep arcsin(u) / 3 normal even for a uniform draw of exactly zero.
+        u = jnp.maximum(u * self.mass, 4 * jnp.finfo(u.dtype).tiny)
+        y = 2 * jnp.sin(jnp.arcsin(u) / 3)
+        return np.log(2 * self.scale) + jnp.log(y) - 0.5 * jnp.log1p(-y**2)
+
+    def log_prob(self, value):
+        # The density is per unit log E, including the +log E Jacobian.
+        log_ratio = value - np.log(2 * self.scale)
+        lp = value + np.log(0.75 / (self.scale * self.mass)) - 2.5 * jax.nn.softplus(2 * log_ratio)
+        return jnp.where(value < np.log(3.0), lp, -jnp.inf)
