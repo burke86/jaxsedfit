@@ -398,7 +398,8 @@ marked "fixed" is not fitted unless you give it a prior.
    * - ``agn_systematics_width``
      - Log-normal around 0.20, width 0.5 (ln)
    * - ``log_host_capture_scale_arcsec``
-     - Normal(ln 3, 1), with the host-capture model on
+     - Normal in ln(arcsec), with location ln(0.75) and width 0.5,
+       with the host-capture model on
    * - ``missing_psf_host_capture_fraction``
      - Uniform from 0 to 1
    * - ``log_spectrum_scale``

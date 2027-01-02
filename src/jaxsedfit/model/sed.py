@@ -1043,11 +1043,12 @@ def evaluate_photometric_state(
     else:
         host_obs = jnp.zeros_like(total_obs)
         host_fluxes_total = jnp.zeros_like(pred_fluxes_raw)
+    log_reference_radius = jnp.asarray(np.log(0.75), dtype=jnp.float64)
     if host_capture_enabled:
         log_host_capture_scale_arcsec = _sample_prior(
             prior_config,
             "log_host_capture_scale_arcsec",
-            dist.Normal(np.log(3.0), 1.0),
+            dist.Normal(log_reference_radius, 0.5),
         )
         host_capture_slope = jnp.asarray(2.0, dtype=jnp.float64)
         phot_capture_raw = _host_capture_fraction(
@@ -1084,7 +1085,7 @@ def evaluate_photometric_state(
         spec_scale_valid = jnp.isfinite(spec_spatial_scale_arcsec) & (spec_spatial_scale_arcsec > 0.0)
         spec_host_capture_fraction_by_spectrum = jnp.where(spec_scale_valid, spec_capture_raw, 1.0)
     else:
-        log_host_capture_scale_arcsec = jnp.asarray(np.log(3.0), dtype=jnp.float64)
+        log_host_capture_scale_arcsec = log_reference_radius
         host_capture_slope = jnp.asarray(2.0, dtype=jnp.float64)
         host_capture_fraction = jnp.ones_like(pred_fluxes_raw)
         spec_host_capture_fraction_by_spectrum = jnp.ones_like(spec_spatial_scale_arcsec)

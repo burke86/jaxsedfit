@@ -677,6 +677,52 @@ def test_dl07_uses_prospector_uniform_umin_prior_and_fixed_umax(monkeypatch):
     assert emitted == pytest.approx(expected, rel=2.0e-3)
 
 
+@pytest.mark.parametrize("sample_redshift", [False, True])
+@pytest.mark.parametrize("joint", [False, True])
+def test_host_size_prior_has_fixed_angular_scale(monkeypatch, sample_redshift, joint):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(
+        fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0], spectroscopy_enabled=joint
+    )
+    cfg.likelihood.use_host_capture_model = True
+    cfg.galaxy.cosmology_h0 = 72.0
+    cfg.observation.redshift = 1.0
+    data = {"log_host_capture_scale_arcsec": np.log(0.7)}
+    if sample_redshift:
+        cfg.observation.redshift_mode = "fit"
+        cfg.observation.redshift_err = 0.4
+        data["redshift"] = 1.5
+    tr = _deterministic_trace(build_model_context(cfg), data)
+    fn = tr["log_host_capture_scale_arcsec"]["fn"]
+    expected = np.log(0.75)
+    np.testing.assert_allclose(fn.loc, expected, rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(fn.scale, 0.5, rtol=1e-10)
+    assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(0.7))
+
+
+def test_inactive_host_capture_reports_only_reference_radius(monkeypatch):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False)
+    cfg.likelihood.use_host_capture_model = False
+    tr = _deterministic_trace(build_model_context(cfg))
+    assert "log_host_capture_scale_arcsec" not in tr
+    expected = 0.75
+    assert _site(tr, "log_host_capture_scale_arcsec_fit") == pytest.approx(np.log(expected))
+
+
+def test_explicit_angular_host_size_prior_is_retained(monkeypatch):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False, n_wave=256, aperture_diameter_arcsec=[2.0])
+    cfg.likelihood.use_host_capture_model = True
+    cfg.prior_config.likelihood.log_host_capture_scale_arcsec = dist.Normal(-1.0, 0.2)
+    tr = _deterministic_trace(
+        build_model_context(cfg), {"log_host_capture_scale_arcsec": -0.9}
+    )
+    fn = tr["log_host_capture_scale_arcsec"]["fn"]
+    np.testing.assert_allclose(fn.loc, -1.0)
+    np.testing.assert_allclose(fn.scale, 0.2)
+
+
 def test_host_capture_scales_energy_balance_dust(monkeypatch):
     _patch_ssp(monkeypatch)
     cfg = _cfg(
