@@ -4,22 +4,30 @@ This directory contains reusable performance benchmarks for `jaxsedfit`.
 
 ## PR benchmark
 
-`jaxsedfit_pr_benchmark.py` times the jit-compiled value and gradient of the photometric log density of the fixed-redshift Fairall 9 tutorial fit (14 bands), the function every optimizer and sampler step evaluates. `measure` times the `jaxsedfit` importable in its process and writes one JSON record (compile time, median time per evaluation over several trials, and the log density at a fixed reference point); `report` combines base and PR records into a short comment:
+`jaxsedfit_pr_benchmark.py` times the jit-compiled value and gradient of the photometric log density of the fixed-redshift Fairall 9 tutorial fit (14 bands), the function every optimizer and sampler step evaluates. `measure` times the `jaxsedfit` importable in its process and writes one JSON record (compile time, median time per evaluation over several trials, and the log density at a fixed reference point).
 
-| | base | PR | change |
-|---|---:|---:|---:|
-| value + gradient | 0.350 ms | 0.352 ms | +0.6% ± 1.1% |
-| compile | 1.99 s | 2.01 s | +1% |
-| log density at a fixed point | -124.464 | -124.464 | unchanged |
+`report` shows the overall result and the worst percentage change in each category (time and peak resident memory). These are the largest signed changes across individual benchmarks, so negative values mean every measurement in that category improved. A single table shows base and PR medians, signed changes and a status for each measurement. Decisions use unrounded values. The fixed-point log density and run counts appear below the table.
 
 `report` exits non-zero, failing the PR check, if value + gradient is more than 10% slower and beyond 3σ of the run-to-run scatter, or compile is more than 25% slower. A changed log density flags a model change; it is not gated.
 
-`.github/workflows/pr-benchmarks.yml` alternates five base and five PR processes on one runner (base, PR, base, …), each with its side's source tree first on `PYTHONPATH`, so drifts of the shared machine cancel. `.github/workflows/publish-pr-benchmarks.yml` posts or updates the PR comment, also when the benchmark failed. Locally:
+`.github/workflows/pr-benchmarks.yml` alternates five base and five PR processes on one runner, each with its source tree first on `PYTHONPATH`. The first two pairs also run `measure --chimera` after the Fairall 9 benchmark. Both sides use the same head checkout's benchmark script, sample and spectra, and the same SSP file.
+
+Each CHIMERA run fits a batch of four objects twice, first using photometry alone and then adding spectra. We take the first spectrum-bearing entry in each luminosity bin in CSV order. Each timer covers the validation pipeline from fit configuration through compilation, four MAP starts (2,000 steps), Laplace draws (400) and posterior summaries. Reading the CSV and FITS inputs is outside the timer. Fairall 9, photometry and the joint fit each run in a fresh Python process, one after another. Each process begins with a cold in-memory JAX cache. These small batches measure end-to-end latency, including compilation. Large surveys amortize that cost over more objects.
+
+The report compares the PR median batch time with the base median for each mode separately. A slowdown above 10% triggers a warning. A slowdown of 20% or more in either mode fails the check. Exactly 10% passes and exactly 20% fails. The two pairs are a small sample. Individual run times appear as dots so readers can see their spread. Fairall 9 also warns above 10% unless its original failure limits are reached. Its noise adjustment applies only to the gradient benchmark.
+
+Each process also reports peak resident memory from `resource.getrusage(resource.RUSAGE_SELF).ru_maxrss`, converted to MiB from KiB on Linux and bytes on macOS. The peak covers the entire process lifetime through measurement, including imports, input loading and native JAX CPU allocations. It excludes the coordinator, other processes and GPU device memory. Each of the three cases warns when its median increases by more than 10% and fails at 20% or more. The coordinator runs the same five Fairall 9 measurements and two pairs of full fits per side.
+
+CI requires both matched pairs. Missing fits or memory measurements, nonfinite results and mismatched samples invalidate the comparison. Run records retain timings and identifiers and omit per-object estimates. The combined timing and memory figure marks warning thresholds with dotted lines and failure thresholds with dashed lines. It remains available when a timing or memory limit fails. Each PR bar uses the color of its status, with the status and signed change printed above the panel. The trusted publisher checks the current PR head and source repository, then stores only the timing PNG under `pr-<number>/<sha>/timing/` on `chimera-validation-plots` and embeds the verified plot below the comparison. The table stays visible in the workflow summary, on older publishers and if image publication fails. The benchmark workflow remains read-only.
+
+To reproduce CI locally with the package installed, run
 
 ```bash
-for i in 1 2 3; do
-  PYTHONPATH=../jaxsedfit-main/src python benchmarks/jaxsedfit_pr_benchmark.py measure --sha main --output /tmp/bench/base-$i.json
-  PYTHONPATH=src python benchmarks/jaxsedfit_pr_benchmark.py measure --sha pr --output /tmp/bench/pr-$i.json
+for i in 1 2 3 4 5; do
+  fits=()
+  if (( i <= 2 )); then fits=(--chimera); fi
+  PYTHONPATH=../jaxsedfit-main/src python benchmarks/jaxsedfit_pr_benchmark.py measure "${fits[@]}" --sha main --output /tmp/bench/base-$i.json
+  PYTHONPATH=src python benchmarks/jaxsedfit_pr_benchmark.py measure "${fits[@]}" --sha pr --output /tmp/bench/pr-$i.json
 done
 python benchmarks/jaxsedfit_pr_benchmark.py report --base "/tmp/bench/base-*.json" --pr "/tmp/bench/pr-*.json" --output /tmp/bench/output
 ```
