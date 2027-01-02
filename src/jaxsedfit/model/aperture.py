@@ -45,3 +45,81 @@ def _host_capture_fraction(effective_radius_arcsec, host_size_arcsec):
     safe_radius = jnp.where(valid, jnp.clip(effective_radius_arcsec, 1.0e-3, 1.0e6), host_size_arcsec)
     frac = safe_radius**2 / (safe_radius**2 + host_size_arcsec**2)
     return jnp.where(valid, frac, 1.0)
+
+
+# Number of continued-fraction levels for exp(a) E1(a) at a >= 1. Sixty levels
+# reach float64 round-off at a = 1, the slowest-converging point.
+_E1_CF_DEPTH = 60
+# Number of terms of the convergent E1 power series used at a < 1.
+_E1_SERIES_TERMS = 24
+_EULER_GAMMA = 0.5772156649015329
+
+
+def gaussian_psf_fit_response(a):
+    """Host fraction recovered by a Gaussian PSF fit, ``1 - a exp(a) E1(a)``.
+
+    For the host profile ``I(r) = (1 + r**2 / R**2)**-2 / (pi R**2)`` and a
+    centered Gaussian PSF of width ``sigma`` fitted under uniform pixel noise,
+    the recovered fraction of the host flux is
+    ``P = int_0^inf exp(-a x) / (1 + x)**2 dx = 1 - a exp(a) E1(a)`` with
+    ``a = R**2 / (4 sigma**2)``. ``P -> 1`` as ``a -> 0`` and
+    ``P -> 1/a - 2/a**2`` as ``a -> inf``.
+
+    Below ``a = 1`` the E1 power series is used; above, the continued fraction
+    ``exp(a) E1(a) = 1 / (a + 1 - 1**2 / (a + 3 - 2**2 / (a + 5 - ...)))``
+    evaluated at a fixed depth, written so that ``P`` is formed without
+    cancellation. Both branches only see inputs inside their own range, so the
+    value and the gradient stay finite for every positive ``a``.
+
+    Parameters
+    ----------
+    a : float or jax.Array
+        Dimensionless ratio ``R**2 / (4 sigma**2)``, positive.
+    """
+    a = jnp.asarray(a)
+    tiny = jnp.asarray(1.0e-30, dtype=a.dtype)
+    one = jnp.asarray(1.0, dtype=a.dtype)
+    a = jnp.maximum(a, tiny)
+
+    # a < 1: E1(a) = -gamma - ln a - sum_k (-a)**k / (k k!).
+    small = a < one
+    a_s = jnp.where(small, a, one)
+    term = -a_s
+    series = term
+    for k in range(2, _E1_SERIES_TERMS + 1):
+        term = term * (-a_s) * (k - 1) / (k * k)
+        series = series + term
+    e1_small = -_EULER_GAMMA - jnp.log(a_s) - series
+    p_small = 1.0 - a_s * jnp.exp(a_s) * e1_small
+
+    # a >= 1: P = 1 - a / (a + 1 - t) = (1 - t) / (a + 1 - t).
+    a_c = jnp.where(small, one, a)
+    t = jnp.zeros_like(a_c)
+    for n in range(_E1_CF_DEPTH, 0, -1):
+        t = (n * n) / (a_c + 2.0 * n + 1.0 - t)
+    p_large = (1.0 - t) / (a_c + 1.0 - t)
+
+    return jnp.where(small, p_small, p_large)
+
+
+def _gaussian_psf_fit_capture_fraction(effective_radius_arcsec, host_size_arcsec):
+    """Gaussian PSF-fitting host response on the effective-radius coordinate.
+
+    ``effective_radius_arcsec`` is the ``sqrt(2) * sigma`` radius stored in the
+    context for PSF photometry, so ``a = R**2 / (4 sigma**2) =
+    R**2 / (2 r_eff**2)``. Radius clipping and the invalid-radius convention
+    (total capture) follow :func:`_host_capture_fraction`.
+
+    Parameters
+    ----------
+    effective_radius_arcsec : float or jax.Array
+        Gaussian-PSF effective radius ``sqrt(2) * sigma`` in arcseconds.
+    host_size_arcsec : float or jax.Array
+        Host turnover radius ``R`` in arcseconds.
+    """
+    effective_radius_arcsec = jnp.asarray(effective_radius_arcsec, dtype=jnp.float64)
+    valid = jnp.isfinite(effective_radius_arcsec) & (effective_radius_arcsec > 0.0)
+    host_size_arcsec = jnp.maximum(jnp.asarray(host_size_arcsec, dtype=jnp.float64), 1.0e-3)
+    safe_radius = jnp.where(valid, jnp.clip(effective_radius_arcsec, 1.0e-3, 1.0e6), host_size_arcsec)
+    frac = gaussian_psf_fit_response(host_size_arcsec**2 / (2.0 * safe_radius**2))
+    return jnp.where(valid, frac, 1.0)

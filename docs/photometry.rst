@@ -86,15 +86,15 @@ free captured fraction.
 
 The model builds the intrinsic source first, then gives each measurement its own
 captured fraction :math:`\eta` of the **extended** components: stellar light, host
-dust, nebular emission and narrow-line emission. The **compact** components, the AGN
-continuum and broad-line emission, are always fully captured. The model flux in
+dust and stellar nebular emission. The **compact** components, the AGN
+continuum and its broad- and narrow-line emission, are fully captured. The model flux in
 band :math:`b` is
 
 .. math::
 
    F_b^{\rm model} = F_b^{\rm compact} + \eta_b F_b^{\rm extended}.
 
-The captured fraction depends on an effective radius :math:`r_b` of the
+For circular apertures, the captured fraction depends on an effective radius :math:`r_b` of the
 measurement and on one fitted host size :math:`r_{\rm host}`, the radius at which
 half the extended light is captured:
 
@@ -109,7 +109,11 @@ measurement's radius comes from its metadata and ``photometry_method``:
 
 * with ``aperture_diameter_arcsec``, :math:`r_b` is half the diameter;
 * otherwise, with ``psf_fwhm_arcsec``, :math:`r_b` is the Gaussian PSF's effective
-  radius, :math:`\sqrt{2}\,{\rm FWHM}/2.355 \approx 0.6\,{\rm FWHM}`;
+  radius, :math:`\sqrt{2}\,{\rm FWHM}/2.355 \approx 0.6\,{\rm FWHM}`. For PSF
+  photometry this gives the host fraction recovered by a centered Gaussian PSF
+  fit, :math:`\eta_b = 1 - a\,e^{a} E_1(a)` with
+  :math:`a = r_{\rm host}^2 / (2 r_b^2)`. Bands explicitly identified as
+  aperture or fiber measurements still use the physical circular capture law.
 * bands whose ``photometry_method`` is a total-light measurement (``profile``,
   ``auto``, ``model``, ``cmodel`` or ``petrosian``) capture all the extended light,
   :math:`\eta_b = 1`, whatever their sizes;

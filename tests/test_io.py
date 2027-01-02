@@ -196,6 +196,7 @@ def test_load_from_samples_roundtrip(monkeypatch, tmp_path):
     assert saved_path.name == "roundtrip_samples.h5"
     with h5py.File(saved_path, "r") as h5f:
         assert h5f.attrs["posterior_bundle_format"] == "jaxsedfit_samples_meta_v2"
+        assert h5f.attrs["aperture_model"] == "gaussian_psf_compact_narrow_v1"
         assert "log_stellar_mass" in h5f["samples"]
         assert "predictive" not in h5f
         assert "summary" not in h5f
@@ -532,3 +533,22 @@ def test_marked_w1_archive_without_width(monkeypatch, tmp_path, legacy):
     if not legacy:
         with pytest.raises(ValueError, match="posterior lacks.*s_mean"):
             loaded.predict(max_draws=1)
+
+
+def test_unmarked_aperture_is_never_relabelled_as_current(monkeypatch, tmp_path):
+    monkeypatch.setattr("jaxsedfit.fitting.core.build_model_context", lambda config: SimpleNamespace(mw_ebv=0.0))
+    fitter = JAXSEDFit(_minimal_config())
+    fitter.samples = {"log_stellar_mass": np.array([9.8, 10.0])}
+    path = fitter.save(tmp_path)
+    with h5py.File(path, "r+") as h5f:
+        del h5f.attrs["aperture_model"]
+    with pytest.warns(UserWarning, match="predates the current Gaussian PSF"):
+        restored = JAXSEDFit.load(path)
+    np.testing.assert_array_equal(restored.samples["log_stellar_mass"], fitter.samples["log_stellar_mass"])
+    assert not hasattr(restored.config.galaxy, "psf_host_response")
+    assert not hasattr(restored.config.agn, "narrow_line_spatial")
+    resaved = restored.save(tmp_path / "resaved")
+    with h5py.File(resaved, "r") as h5f:
+        assert h5f.attrs["aperture_model"] == "unknown"
+    with pytest.warns(UserWarning, match="predates the current Gaussian PSF"):
+        JAXSEDFit.load(resaved)

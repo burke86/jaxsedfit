@@ -352,8 +352,8 @@ on the wavelength grid it receives. The helpers ``make_custom_component`` and
 The parameters are sampled once, and the same realization is rendered on the
 spectral pixels, on each filter's wavelength grid, and on the posterior SED grid.
 Use ``make_custom_line_component(..., line_kind="broad" | "narrow")`` for an
-additive line profile; narrow custom lines get the same host-aperture capture as
-the built-in narrow lines.
+additive line profile. Compact narrow custom lines follow the same point-source
+aperture capture as built-in narrow lines and remain constant in the AGN variability model.
 
 **Broad absorption lines.** A custom component with
 ``metadata["component_type"] == "bal_absorption"`` returns an optical depth and is
