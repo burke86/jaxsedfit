@@ -727,7 +727,7 @@ def test_biattenuation_routes_host_and_agn_extinction_and_dust_budget():
     )
     curve = np.asarray(_attenuation_curve(wave, -1.2, -3.0, 1.2, GRAHSP_BIATTENUATION_BREAK_A))
     expected_host = host * 10 ** (ebv_gal * curve / -2.5)
-    expected_agn = agn * 10 ** ((ebv_gal + ebv_agn) * curve / -2.5)
+    expected_agn = agn * 10 ** (ebv_agn * curve / -2.5)
 
     assert np.allclose(np.asarray(gal_att), expected_host)
     assert np.allclose(np.asarray(agn_att), expected_agn)

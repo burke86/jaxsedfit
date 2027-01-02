@@ -4,7 +4,8 @@
 parameter sets at once. Parameters you pass are held fixed; every other model parameter is
 drawn from the priors configured in the :class:`~jaxsedfit.config.FitConfig`. Uses include
 mock catalogues, population studies, prior predictive checks and training data for
-simulation-based (amortized) inference.
+simulation-based (amortized) inference. Forward draws use the individual site
+distributions. Joint factors such as the quasar host UV weight enter fitting only.
 
 The observed photometry in the configuration is not used as data: only its filter names,
 PSF/aperture metadata and photometry methods define what is simulated. The fluxes may be

@@ -469,16 +469,72 @@ def test_untied_stellar_and_nebular_metallicity_can_differ(monkeypatch):
     assert _site(tr, "gal_lgmet_fit") == pytest.approx(np.log10(0.019))
 
 
-def test_default_extinction_priors_continue_below_break(monkeypatch):
-    from jaxsedfit.model.dustlaw import ExtendedLogEBV
+@pytest.mark.parametrize("agn_type", [1, 2, 3])
+def test_default_extinction_priors(monkeypatch, agn_type):
+    from jaxsedfit.model.dustlaw import ExtendedLogEBV, LogHalfStudentT4
 
     _patch_ssp(monkeypatch)
-    tr = _deterministic_trace(build_model_context(_cfg()), _fixed_component_data())
+    cfg = _cfg()
+    cfg.agn.agn_type = agn_type
+    tr = _deterministic_trace(build_model_context(cfg), _fixed_component_data())
     for key in ("log_ebv_gal", "log_ebv_agn"):
         prior = tr[key]["fn"]
-        assert isinstance(prior, ExtendedLogEBV)
+        if agn_type == 1 and key == "log_ebv_agn":
+            assert isinstance(prior, LogHalfStudentT4)
+            assert prior.scale == 0.03
+        else:
+            assert isinstance(prior, ExtendedLogEBV)
         assert np.isfinite(prior.log_prob(np.log(0.001)))
         assert np.isneginf(prior.log_prob(np.log(11.0)))
+
+
+@pytest.mark.parametrize("curve", ["grahsp", "noll2009"])
+def test_type1_agn_has_one_screen_in_sed_and_local_line_projection(monkeypatch, curve):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_balmer_continuum=True)
+    cfg.galaxy.attenuation_curve = curve
+    # Place both native lines inside the photometric band.
+    cfg.agn.emission_line_template.wave = [1850.0, 2050.0]
+    context = build_model_context(cfg)
+    data = _fixed_component_data()
+    baseline = _deterministic_trace(context, data)
+    host = _deterministic_trace(context, {**data, "log_ebv_gal": np.log(0.5)})
+    agn = _deterministic_trace(context, {**data, "log_ebv_agn": np.log(0.5)})
+    for site in (
+        "disk_rest_sed", "feii_rest_sed", "balmer_rest_sed", "line_rest_sed",
+        "disk_fluxes", "line_bl_fluxes", "line_nl_fluxes", "agn_transmission_5100_fit",
+        "log_agn_bol_luminosity_attenuated_fit",
+    ):
+        np.testing.assert_allclose(_site(baseline, site), _site(host, site), atol=0, err_msg=site)
+        assert _site(agn, site).sum() < _site(baseline, site).sum(), site
+    assert _site(host, "torus_rest_sed").sum() < _site(baseline, "torus_rest_sed").sum()
+
+
+@pytest.mark.parametrize("agn_type", [2, 3])
+def test_obscured_agn_still_sees_host_and_nuclear_dust(monkeypatch, agn_type):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg()
+    cfg.agn.agn_type = agn_type
+    context = build_model_context(cfg)
+    data = _fixed_component_data()
+    baseline = _deterministic_trace(context, data)
+    for name in ("log_ebv_gal", "log_ebv_agn"):
+        dusty = _deterministic_trace(context, {**data, name: np.log(0.5)})
+        assert _site(dusty, "agn_transmission_5100_fit") < _site(baseline, "agn_transmission_5100_fit")
+
+
+@pytest.mark.parametrize("log_prior", [False, True])
+def test_type1_reddening_prior_override(monkeypatch, log_prior):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg()
+    name = "log_ebv_agn" if log_prior else "ebv_agn"
+    prior = dist.Normal(-2.0, 0.2) if log_prior else dist.LogNormal(-2.0, 0.2)
+    setattr(cfg.prior_config.agn, name, prior)
+    tr = _deterministic_trace(build_model_context(cfg))
+    assert tr[name]["type"] == "sample"
+    value = _site(tr, name)
+    np.testing.assert_allclose(tr[name]["fn"].log_prob(value), prior.log_prob(value))
+    np.testing.assert_allclose(_site(tr, "ebv_agn"), np.exp(value) if log_prior else value)
 
 
 def test_default_torus_and_agn_feature_priors(monkeypatch):
@@ -1508,6 +1564,51 @@ def test_differential_attenuation_dims_young_light_into_dust(monkeypatch):
     np.testing.assert_allclose(_site(on, "ebv_gal_young_fit"), 0.2 / 0.44)
     assert np.all(_site(on, "pred_fluxes") < _site(off, "pred_fluxes"))
     assert _site(on, "log_dust_luminosity_fit") > _site(off, "log_dust_luminosity_fit")
+
+
+@pytest.mark.parametrize("f_esc, f_dust", [(0.0, 0.2), (0.25, 0.3), (1.0, 0.0)])
+def test_birth_cloud_ionizing_budget_on_both_grids(monkeypatch, f_esc, f_dust):
+    _patch_ssp(monkeypatch)
+    cfg = _cfg(fit_agn=False, spectroscopy_enabled=True, n_wave=256)
+    cfg.galaxy.differential_attenuation = True
+    pixels = np.array([800.0, 900.0, 911.0, 912.0, 913.0, 950.0, 1050.0])
+    cfg.spectroscopy = SpectroscopyData(
+        wave_obs=pixels * 1.05, fluxes=np.ones_like(pixels), errors=np.ones_like(pixels)
+    )
+    # Isolate the stellar budget. Turning off emission alone retains ionizing absorption.
+    cfg.nebular.emission = False
+    data = {"log_ebv_gal": _log_positive(0.02), "dust_alpha": np.array(2.0)}
+    if 0.0 < f_esc < 1.0:
+        # Exercise sampled values distinct from both configuration defaults.
+        cfg.prior_config.nebular.f_esc = dist.Normal(0.2, 0.1)
+        cfg.prior_config.nebular.f_dust = dist.Normal(0.5, 0.1)
+        data["nebular_f_esc"] = np.array(f_esc)
+        data["nebular_f_dust_fraction"] = np.array(f_dust / (1.0 - f_esc))
+    else:
+        cfg.nebular.f_esc = f_esc
+        cfg.nebular.f_dust = f_dust
+    cfg.nebular.enabled = False
+    clear = _deterministic_trace(build_model_context(cfg), data)
+    cfg.nebular.enabled = True
+    context = build_model_context(cfg)
+    tr = _deterministic_trace(context, data)
+    wave = np.asarray(context.rest_wave)
+    for site, grid in (("host_rest_sed", wave), ("spec_host_model_fluxes", pixels)):
+        reference = _site(clear, site)
+        assert np.any(reference[grid < 912.0] > 0.0)
+        np.testing.assert_allclose(_site(tr, site), reference * np.where(grid < 912.0, f_esc, 1.0), rtol=1e-8)
+
+    # Integrate both screens independently of the model's internal dust terms.
+    basis = context.host_basis_jax
+    mass = _site(tr, "formed_stellar_mass") * _site(tr, "host_ssp_weights")
+    stars = np.einsum("ij,ijk->k", mass, np.asarray(basis.rest_llambda)) * float(basis.rest_llambda_scale)
+    ionizing = np.sum(mass * np.asarray(basis.ly_lum_per_msun))
+    assert ionizing > 0.0
+    for model, escape, direct in ((clear, 1.0, 0.0), (tr, f_esc, f_dust)):
+        incident = stars * np.where(wave < 912.0, escape, 1.0)
+        absorbed = np.trapezoid(incident - _site(model, "host_rest_sed"), wave)
+        dust = 10.0 ** _site(model, "log_dust_luminosity_fit")
+        np.testing.assert_allclose(dust, absorbed + direct * ionizing, rtol=1e-8)
 
 
 def test_spectrum_agn_variability_factor_is_bluer_when_brighter():

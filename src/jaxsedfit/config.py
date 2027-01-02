@@ -297,12 +297,12 @@ class GalaxyConfig:
     # Galaxy (host-screen) attenuation curve. "grahsp" (default): the GRAHSP broken power
     # law. "noll2009": Calzetti with a 2175 A bump times (lambda/5500 A)^delta (Noll et al.
     # 2009), the bump strength tied to delta by Kriek & Conroy (2013), so delta (site
-    # "dust_delta") is the one extra parameter; ebv_gal stays an E(B-V). AGN light sees the
-    # host screen through this curve and its own screen (ebv_agn) through the GRAHSP curve.
+    # "dust_delta") is the one extra parameter; ebv_gal stays an E(B-V). The torus and Type
+    # 2/3 AGNs see this host screen. Type 1 disk and native lines use ebv_agn alone.
     attenuation_curve: str = "grahsp"
     # Birth clouds: stars younger than ``nebular.young_age_cut_myr`` and the nebular emission
     # see an extra screen, so their total E(B-V) is ebv_gal / old_to_young_ebv_ratio; ebv_gal
-    # stays the screen of the older stars (and the host screen seen by the AGN). 0.44 is the
+    # stays the screen of the older stars and torus. 0.44 is the
     # Calzetti et al. (2000) stellar-to-gas ratio.
     differential_attenuation: bool = False
     old_to_young_ebv_ratio: float = 0.44
@@ -930,6 +930,7 @@ class AGNPriorConfig:
     log_hot_width: Any | None = None
     hot_fcov: Any | None = None
     log_hot_fcov: Any | None = None
+    # Total line-of-sight reddening for Type 1, additional nuclear reddening for Types 2/3.
     ebv_agn: Any | None = None
     log_ebv_agn: Any | None = None
     broad_lines_strength: Any | None = None
@@ -1173,6 +1174,11 @@ class FitConfig:
             if shared.components:
                 self.agn.components = shared.components
 
+    @property
+    def fits_quasar_host(self) -> bool:
+        """Whether the fit separates a type 1 quasar disk from its host."""
+        return bool(self.galaxy.fit_host and self.agn.fit_agn and self.agn.agn_type == 1)
+
     def validate(self) -> None:
         """Validate nested config components that require runtime checks."""
         # Re-apply a shared spectrum config in case it was assigned or edited
@@ -1191,6 +1197,8 @@ class FitConfig:
             raise ValueError("Provide photometry, spectroscopy, or both.")
         if not self.galaxy.fit_host and not self.agn.fit_agn:
             raise ValueError("At least one of galaxy.fit_host or agn.fit_agn must be True.")
+        if self.fits_quasar_host and not self.galaxy.rest_wave_min <= 2800.0 <= self.galaxy.rest_wave_max:
+            raise ValueError("The rest wavelength grid must cover 2800 Angstrom for a quasar host fit.")
         self.prior_config.validate()
         if (
             self.galaxy.tie_stellar_nebular_metallicity

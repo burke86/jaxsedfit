@@ -152,7 +152,7 @@ def _build_diffstar_host(
         gal_t_table = context.host_basis_jax.gal_t_table
         t_obs_gyr = jnp.asarray(context.t_obs_gyr, dtype=jnp.float64)
 
-    log_stellar_mass = _sample_log_stellar_mass(prior_config)
+    log_stellar_mass = _sample_log_stellar_mass(context, prior_config)
 
     u_params = {}
     for key in DEFAULT_DIFFSTAR_U_PARAMS._fields:
@@ -275,7 +275,7 @@ def _build_delayed_host(
         gal_t_table = context.host_basis_jax.gal_t_table
         t_obs_gyr = jnp.asarray(context.t_obs_gyr, dtype=jnp.float64)
 
-    log_stellar_mass = _sample_log_stellar_mass(prior_config)
+    log_stellar_mass = _sample_log_stellar_mass(context, prior_config)
     physical_min_age = max(float(cfg.sfh_t_min_gyr), 1.0e-3)
     physical_max_age = jnp.maximum(t_obs_gyr, physical_min_age * 1.01)
     model_name = str(cfg.host_sfh_model).lower()

@@ -110,9 +110,9 @@ The curve is ``[k_Calzetti + D(E_b)] (lambda / 5500 A)^delta``, renormalized so 
 ``ebv_gal`` stays an E(B-V). The bump amplitude is tied to the slope by Kriek &
 Conroy (2013), ``E_b = 0.85 - 1.9 delta``, so the only new parameter is
 ``dust_delta`` (default prior: normal with mean -0.2 and width 0.3, truncated to
-[-0.8, 0.4]; override it with ``cfg.prior_config.host.dust_delta``). AGN light sees
-the host screen through this curve and its own screen, ``ebv_agn``, through the
-GRAHSP curve.
+[-0.8, 0.4]; override it with ``cfg.prior_config.host.dust_delta``). This curve also
+applies to the torus and the host contribution to Type 2 and 3 AGN attenuation.
+The Type 1 disk uses the GRAHSP curve with ``ebv_agn`` alone (see :doc:`agn`).
 
 By default all stars and the nebular emission see the same screen. Young stars and
 their emission lines are usually more reddened, because they are still in their
@@ -125,9 +125,19 @@ so that their total E(B-V) is ``ebv_gal / old_to_young_ebv_ratio``:
    cfg.galaxy.differential_attenuation = True     # default: False
    cfg.galaxy.old_to_young_ebv_ratio = 0.44       # Calzetti et al. (2000)
 
-``ebv_gal`` stays the screen of the older stars, which the AGN also sees; the
+``ebv_gal`` stays the screen of the older stars and the torus. The
 extra absorbed light is added to the dust energy balance. The total E(B-V) of the
 young stars is reported as ``ebv_gal_young_fit``.
+
+When nebular processing is enabled, only the fraction ``nebular.f_esc`` of
+stellar light below 912 Angstrom reaches the screens. The remainder has
+already ionized gas or heated dust in H II regions. The fraction
+``nebular.f_dust`` goes directly into the dust luminosity once. The extra
+screen absorbs light from the surviving young stars and from the emitted
+nebular continuum and lines. The same 912 Angstrom boundary applies on the
+SED grid and on the native spectral pixels. Setting ``nebular.emission=False``
+suppresses the nebular emission but retains ionizing absorption. Setting
+``nebular.enabled=False`` passes all stellar light to the screens.
 
 Dust emission
 -------------
@@ -141,7 +151,8 @@ balance, as in CIGALE and GRAHSP). The absorbed luminosity is
    + \sum_i L_i^{\rm line} \left( 1 - 10^{-0.4\,A_i} \right)
    + L_{\rm ion,\,dust},
 
-where :math:`L_\lambda^{\rm host}` is the intrinsic stellar and nebular continuum,
+where :math:`L_\lambda^{\rm host}` is the stellar and nebular continuum after
+ionizing absorption and before the screens,
 :math:`L_\lambda^{\rm host,\,att}` the same after the host screen (and the
 birth-cloud screen, with differential attenuation), :math:`L_i^{\rm line}` and
 :math:`A_i` the luminosity and attenuation of each nebular line, and

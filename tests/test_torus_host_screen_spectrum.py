@@ -123,6 +123,7 @@ def _torus(tr, context):
 
 def test_spectral_torus_attenuation_matches_sed_grid(fake_ssp):
     context, _, (dusty, clear) = _traces([EBV_GAL, 0.0])
+    np.testing.assert_allclose(dusty["spec_disk_model_fluxes"]["value"], clear["spec_disk_model_fluxes"]["value"])
     spec_dusty, sed_dusty = _torus(dusty, context)
     spec_clear, sed_clear = _torus(clear, context)
     spec_ratio = spec_dusty / spec_clear

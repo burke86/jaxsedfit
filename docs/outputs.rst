@@ -69,6 +69,9 @@ Host galaxy and star formation
    * - ``log_stellar_mass``
      - log10(M / Msun)
      - Present surviving stellar mass used to normalize the host population, rather than total mass ever formed.
+   * - ``stellar_escaping_uv_specific_rate_gyr_inv``
+     - Gyr⁻¹
+     - Escaping UV rate proxy at 2800 Å for a type 1 quasar host.
    * - ``formed_stellar_mass``
      - Msun
      - Total mass formed before stellar mass loss.
@@ -159,19 +162,19 @@ and joint spectral amplitudes have different normalizations.
      - log10(A / 5100). Despite its name this is L_lambda at the disk normalization wavelength, not lambda L_lambda or an integrated disk luminosity.
    * - ``log_agn_bol_luminosity_fit``
      - log10(W)
-     - A times the fixed AGN_BOLOMETRIC_CORRECTION_5100; a bolometric proxy, not an integral of the fitted SED. Dereddened (corrected for the host and nuclear screens); same as ``log_agn_bol_luminosity_dereddened_fit``.
+     - A times the fixed AGN_BOLOMETRIC_CORRECTION_5100; a bolometric proxy, not an integral of the fitted SED. Dereddened (corrected for line-of-sight reddening); same as ``log_agn_bol_luminosity_dereddened_fit``.
    * - ``log_agn_l5100_dereddened_fit``
      - log10(W)
-     - AGN :math:`\lambda L_\lambda` at rest 5100 Å, A, corrected for the host and nuclear dust screens.
+     - AGN :math:`\lambda L_\lambda` at rest 5100 Å, A, corrected for line-of-sight reddening.
    * - ``log_agn_l5100_attenuated_fit``
      - log10(W)
-     - The same, attenuated by both screens: the AGN 5100 Å luminosity an observer would measure. See :doc:`agn`.
+     - The same, after attenuation: the AGN 5100 Å luminosity an observer would measure. See :doc:`agn`.
    * - ``log_agn_bol_luminosity_dereddened_fit``, ``log_agn_bol_luminosity_attenuated_fit``
      - log10(W)
      - The bolometric proxy from the dereddened or attenuated 5100 Å luminosity.
    * - ``agn_transmission_5100_fit``
      - fraction
-     - Transmission of the host plus nuclear screens at rest 5100 Å; attenuated = dereddened × transmission.
+     - AGN transmission at rest 5100 Å; attenuated = dereddened × transmission.
    * - ``fracAGN_5100_fit``
      - fraction
      - Intrinsic AGN fraction from A / 5100 and host L_lambda(5100 Å), clipped to [0.0001, 0.999].
@@ -242,7 +245,7 @@ Attenuation, host dust, and nebular emission
      - Definition
    * - ``ebv_gal``, ``ebv_agn``
      - mag
-     - Foreground host E(B-V) and additional nuclear E(B-V). The disk and native AGN lines use their sum; the torus uses the foreground screen.
+     - Host E(B-V) and AGN E(B-V). The latter is total for Type 1 and additional to the host for Types 2 and 3. The torus sees only the host screen. See :doc:`agn`.
    * - ``ebv_gal_young_fit``
      - mag
      - With ``galaxy.differential_attenuation``: total E(B-V) of the young stars and the nebular emission, ``ebv_gal / galaxy.old_to_young_ebv_ratio``.
