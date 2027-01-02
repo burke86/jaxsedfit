@@ -717,3 +717,10 @@ def test_broad_components_are_capped_at_fwhm_20000_kms():
                   D.LYA_BROAD_LINE_WIDTH):
         assert prior.maximum == pytest.approx(D.BROAD_COMPONENT_SIGMA_LN_MAX)
         assert prior.minimum < prior.initial < prior.maximum
+
+
+def test_balmer_continuum_enabled_for_type_one_by_default():
+    from jaxsedfit.config import AGNConfig as JointAGNConfig
+
+    assert JointAGNConfig().fit_balmer_continuum is True
+    assert ContinuumConfig().fit_balmer_continuum is True

@@ -18,8 +18,6 @@ import jax.numpy as jnp
 import numpyro
 import numpyro.distributions as dist
 
-from dataclasses import replace
-
 from .balmer import (
     BALMER_SERIES_SCALE_PRIOR_SIGMA,
     balmer_series_plan,
@@ -720,8 +718,8 @@ def _balmer_series_plan(cfg: SpectralComponentConfig):
     components (None without broad H-beta) and the first series level, one
     above the highest broad Balmer line of the full line table (at least 6,
     see :func:`jaxsedfit.balmer.balmer_series_first_level`). The plan does not
-    depend on ``use_lines``, so a smooth-feature rendering without lines uses
-    the same first level.
+    depend on ``use_lines`` for the first level, so a smooth-feature rendering
+    without lines uses the same first level and has no fitted H-beta anchor.
     """
     if cfg.line_centers_rest is not None:
         waves = np.asarray(cfg.line_centers_rest, dtype=float)
@@ -731,14 +729,16 @@ def _balmer_series_plan(cfg: SpectralComponentConfig):
         return balmer_series_plan(waves, broad, waves, broad)
     if not cfg.tied_lines:
         return balmer_series_plan(np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0))
-    line_cfg = replace(cfg, use_lines=True)
-    meta = build_joint_tied_line_meta(line_cfg)
+    # There are no fitted H-beta components when lines are disabled. Building
+    # fictitious tied-line metadata here also attempts to convert traced
+    # per-object line amplitudes to Python floats in batched fits.
+    meta = build_joint_tied_line_meta(cfg)
     if meta is None:
         component_waves, component_broad = np.zeros(0), np.zeros(0)
     else:
         component_waves = np.asarray(meta["line_lambda"], dtype=float)
         component_broad = _line_meta_broad_mask(meta)
-    table = _line_table_from_prior_config(_component_prior_config(line_cfg)) or []
+    table = _line_table_from_prior_config(_component_prior_config(cfg)) or []
     rows = list(normalize_line_definitions(table))
     table_waves = np.asarray([float(row["lambda"]) for row in rows], dtype=float)
     table_broad = _broad_line_mask([row.get("linename", "") for row in rows])

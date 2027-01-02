@@ -13,7 +13,6 @@ controlled by :class:`jaxsedfit.AGNConfig` and the AGN prior fields.
        use_powerlaw_disk=True,
        agn_type=1,
        fit_feii_broadening=False,
-       fit_balmer_continuum=False,
    )
 
 In a broadband fit, the AGN is a disk power law, a torus, and SED-scale broad and
@@ -31,7 +30,7 @@ line corrections:
 ``agn_type=1``
    Broad-line AGN. Includes the broad-line template, the Seyfert-2-like
    narrow-line template, and the SED-scale Fe II and Balmer-continuum components
-   when those are enabled.
+   when enabled. The Balmer continuum is enabled by default for type 1 AGNs.
 
 ``agn_type=2``
    Narrow-line AGN (Seyfert 2). No broad lines; the Seyfert-2-like narrow-line

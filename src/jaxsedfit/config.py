@@ -412,7 +412,7 @@ class AGNConfig:
     agn_type: int = 1
     fit_feii: bool = False
     fit_feii_broadening: bool = False
-    fit_balmer_continuum: bool = False
+    fit_balmer_continuum: bool = True
     fit_lines: bool = True
     tied_lines: bool = True
     use_smart_line_priors: bool = True
