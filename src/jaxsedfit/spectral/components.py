@@ -192,6 +192,7 @@ def _apply_bal_absorption(
     feii,
     balmer,
     bal_continuum_mjy=None,
+    variability_factors=None,
 ):
     """Apply partial-covering BAL transmission to compact AGN components.
 
@@ -254,12 +255,14 @@ def _apply_bal_absorption(
         if bal_continuum_mjy is None
         else jnp.asarray(bal_continuum_mjy, dtype=jnp.float64)
     )
+    # The diagnostic decrement includes the same epoch response as the total.
+    response = variability_factors or {}
     bal_reference = (
         bal_continuum
         + additive_continuum
-        + line_broad_unattenuated
-        + feii
-        + balmer
+        + response.get("line_broad", 1.0) * line_broad_unattenuated
+        + response.get("feii", 1.0) * feii
+        + response.get("balmer", 1.0) * balmer
     )
     bal_decrement = bal_reference * (transmission - 1.0)
 
@@ -279,12 +282,9 @@ def _apply_bal_absorption(
         # Attribute only the additional decrement introduced at this stage.
         # These transition diagnostics therefore sum exactly to the combined
         # product decrement, even where BAL troughs overlap.
-        custom_models[component.output_name] = (
-            bal_reference
-            * running_transmission
-            * (component_transmission - 1.0)
-        )
-        running_transmission = running_transmission * component_transmission
+        previous = running_transmission
+        running_transmission = jnp.clip(previous * component_transmission, 1.0e-6, 1.0)
+        custom_models[component.output_name] = bal_reference * (running_transmission - previous)
 
     return {
         "line_broad": line_broad_unattenuated * transmission,
@@ -946,8 +946,10 @@ def evaluate_joint_spectral_components(
     -------
     dict
         JAX arrays for total model and individual component contributions in
-        mJy. The function samples NumPyro parameters with names prefixed by
-        ``site_prefix`` so it can run inside a larger joint model.
+        mJy. The spectrum and its BAL decrement include the instrumental tilt
+        once. The returned feature state excludes that tilt for reuse in
+        photometry. NumPyro parameter names use ``site_prefix`` so the
+        function can run inside a larger joint model.
     """
     cfg = _as_config(config)
     wave_obs = jnp.asarray(wave_obs, dtype=jnp.float64)
@@ -968,7 +970,8 @@ def evaluate_joint_spectral_components(
         calibration = _positive_multiplicative_calibration(tilt * jnp.log(wave_obs / pivot))
 
     continuum_model = calibration * continuum_mjy
-    bal_continuum_model = calibration * (
+    # The compact decrement enters custom_continuum, which is tilted below.
+    bal_continuum_model = (
         continuum_mjy
         if bal_continuum_mjy is None
         else jnp.asarray(bal_continuum_mjy, dtype=jnp.float64)
@@ -1143,6 +1146,7 @@ def evaluate_joint_spectral_components(
         feii=feii_model,
         balmer=balmer_model,
         bal_continuum_mjy=bal_continuum_model,
+        variability_factors=variability_factors,
     )
     custom_models = absorbed["custom"]
     custom_continuum_model = absorbed["custom_continuum"]
@@ -1166,6 +1170,7 @@ def evaluate_joint_spectral_components(
     balmer_model = calibration * balmer_model
     balmer_series_model = calibration * balmer_series_model
     custom_continuum_model = calibration * custom_continuum_model
+    bal_decrement = calibration * absorbed["bal_decrement"]
     custom_models = {k: calibration * v for k, v in custom_models.items()}
     line_model = line_broad_model + line_narrow_model
     continuum_model = continuum_model + custom_continuum_model
@@ -1188,7 +1193,7 @@ def evaluate_joint_spectral_components(
     if balmer_series_state:
         numpyro.deterministic(f"{site_prefix}_balmer_series_model", balmer_series_model)
     numpyro.deterministic(f"{site_prefix}_bal_transmission", absorbed["bal_transmission"])
-    numpyro.deterministic(f"{site_prefix}_bal_decrement", absorbed["bal_decrement"])
+    numpyro.deterministic(f"{site_prefix}_bal_decrement", bal_decrement)
     numpyro.deterministic(f"{site_prefix}_total_model", total)
     if cfg.use_feii and feii_template_wave_rest is not None and feii_template_flux is not None:
         feature_state.update(
@@ -1213,7 +1218,7 @@ def evaluate_joint_spectral_components(
         "custom_continuum": custom_continuum_model,
         "custom": custom_models,
         "bal_transmission": absorbed["bal_transmission"],
-        "bal_decrement": absorbed["bal_decrement"],
+        "bal_decrement": bal_decrement,
         "bal_component_transmissions": absorbed["bal_component_transmissions"],
         "state": feature_state,
     }
