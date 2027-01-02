@@ -1471,7 +1471,7 @@ class JAXSEDFit:
         rng_seed : int
             Seed for the SVI PRNG key.
         updates : dict
-            Compiled steps shared by the four starts of this fit.
+            Compiled steps shared by all starts of this fit.
         init_values : dict[str, Any], optional
             Initial site values for the AutoDelta guide; None uses defaults.
         """
@@ -1500,12 +1500,20 @@ class JAXSEDFit:
         staged_steps: int | None = None,
         plot_init: bool | None = None,
     ):
-        """Run four independent MAP optimizations and retain the lowest finite final loss.
+        """Run four independent MAP optimizations.
+
+        When hot dust is sampled, use the certified unconstrained mode
+        search described in :meth:`fit_laplace`, including direct L-BFGS
+        starts and dust retries. This also applies to SVI and NUTS warm
+        starts. The winning potential is the sole entry in
+        ``map_result["losses"]``. The Adam history, when present, is
+        separate in ``adam_losses``. For other models, retain the lowest
+        finite Adam solution and its loss history.
 
         Parameters
         ----------
         steps : int, optional
-            Number of full-model SVI steps; defaults to
+            Number of full-model SVI steps for each Adam start; defaults to
             ``config.inference.map_steps``.
         learning_rate : float, optional
             Adam learning rate; defaults to ``config.inference.learning_rate``.
@@ -1519,11 +1527,18 @@ class JAXSEDFit:
             Stage-1 SVI steps; defaults to ``config.inference.staged_steps``,
             or ``max(1, steps // 3)`` when that is None.
         plot_init : bool, optional
-            If True, plot the stage-1 continuum/host MAP solution when staged
-            optimization is enabled and the final full MAP solution. The same
+            If True, plot the final full MAP solution and its stage-1
+            continuum/host solution when the winning start had one. The same
             SED plotting style used for posterior results is used here.
         """
-        return self._fit_map(steps, learning_rate, progress_bar, staged, staged_steps, plot_init)
+        refiner = None
+        if getattr(getattr(self.config, "agn", None), "fit_agn", False):
+            from .refinement import LaplaceRefiner
+
+            candidate = LaplaceRefiner(self._model)
+            if candidate.has_hot_dust:
+                refiner = candidate
+        return self._fit_map(steps, learning_rate, progress_bar, staged, staged_steps, plot_init, refiner)
 
     def _fit_map(self, steps, learning_rate, progress_bar, staged, staged_steps, plot_init, refiner=None):
         self._reset_fit_state()
@@ -1544,66 +1559,118 @@ class JAXSEDFit:
         starts = []
         winner = None
         best_loss = np.inf
-        for index in range(4):
+        dust = getattr(refiner, "has_hot_dust", False)
+        if dust:
+            from .dust_starts import dust_diagnostics, dust_start, photometry_starts
+
+        # Always try four independent starts. Allow four additional Adam
+        # starts if certification fails. A suspicious winner triggers two
+        # dust resets and, for joint fits, up to four photometric starts.
+        initial_points = {}
+        retry_parent = None
+        while True:
+            index = len(starts)
+            if index >= 4:
+                if winner is None:
+                    if refiner is None or index >= 8:
+                        break
+                elif retry_parent is None:
+                    if not dust or not starts[winner[0]]["suspicious"]:
+                        break
+                    retry_parent = winner
+                    retry_index = index
+                    anchors = photometry_starts(
+                        refiner, self.context, getattr(self.config.photometry, "photometry_method", None),
+                        lambda: grahsp_photometric_model(self.context, include_components=True),
+                        initial_points,
+                    )
             seed = int(self.config.inference.seed) + 10 * index
-            warmup = None
-            initial = None
-            if staged:
-                warmup, initial, _ = self._run_map_svi(
-                    self._continuum_init_model,
-                    steps=continuum_steps,
+            warmup = initial = result = None
+            if dust and (index in (2, 3) or retry_parent is not None):
+                if retry_parent is None:
+                    point, overrides = dust_start(refiner, index - 2, seed=seed)
+                    starts.append(dict(method="direct_lbfgs", seed=seed, full_seed=seed))
+                else:
+                    if index < retry_index + 2:
+                        point, overrides = dust_start(refiner, index - retry_index, parent=retry_parent[2])
+                        method, parent_index = "dust_retry", retry_parent[0]
+                    else:
+                        anchor = next(anchors, None)
+                        if anchor is None:
+                            break
+                        parent_index, point, overrides = anchor
+                        method = "photometry_retry"
+                    parent = starts[parent_index]
+                    starts.append(dict(method=method, parent_start=parent_index,
+                                       seed=parent["seed"], full_seed=parent["full_seed"]))
+                finite = all(np.isfinite(v).all() for v in point.values())
+                starts[-1].update(initial_values=overrides, finite=finite, steps=0)
+                score = np.inf
+            else:
+                if staged:
+                    warmup, initial, _ = self._run_map_svi(
+                        self._continuum_init_model,
+                        steps=continuum_steps,
+                        learning_rate=learning_rate,
+                        progress_bar=progress_bar,
+                        rng_seed=seed,
+                        updates=updates,
+                    )
+                full_seed = seed + int(staged)
+                result, point, score = self._run_map_svi(
+                    self._model,
+                    steps=steps,
                     learning_rate=learning_rate,
                     progress_bar=progress_bar,
-                    rng_seed=seed,
+                    rng_seed=full_seed,
+                    init_values=initial,
                     updates=updates,
                 )
-            full_seed = seed + int(staged)
-            result, point, score = self._run_map_svi(
-                self._model,
-                steps=steps,
-                learning_rate=learning_rate,
-                progress_bar=progress_bar,
-                rng_seed=full_seed,
-                init_values=initial,
-                updates=updates,
-            )
-            losses = np.asarray(result.losses)
-            finite = bool(np.isfinite(score) and all(np.isfinite(v).all() for v in point.values()))
-            tail = losses[-100:]
-            starts.append({
-                "seed": seed,
-                "full_seed": full_seed,
-                "loss": score,
-                "finite": finite,
-                "steps": len(losses),
-                "tail_finite": bool(np.isfinite(tail).all()),
-                "tail_loss_change": float(score - tail[0]),
-            })
+                losses = np.asarray(result.losses)
+                finite = bool(np.isfinite(score) and all(np.isfinite(v).all() for v in point.values()))
+                tail = losses[-100:]
+                starts.append({
+                    "seed": seed,
+                    "full_seed": full_seed,
+                    "loss": score,
+                    "finite": finite,
+                    "steps": len(losses),
+                    "tail_finite": bool(np.isfinite(tail).all()),
+                    "tail_loss_change": float(score - tail[0]),
+                })
             curvature = None
             if refiner is not None:
                 record = starts[-1]
-                record.update(adam_loss=score, certified=False, loss=float("inf"))
+                if result is not None:
+                    record.update(method="adam_lbfgs", adam_loss=score)
+                record.update(certified=False, loss=float("inf"))
                 if not finite:
                     continue
+                if dust and index < 4:
+                    initial_points[index] = point
                 try:
                     point, score, checks, curvature = refiner.refine(point)
                 except (FloatingPointError, np.linalg.LinAlgError) as exc:
                     record.update(finite=False, error=str(exc))
                     continue
-                record.update(checks, loss=score, finite=bool(np.isfinite(score)))
-                if not checks["certified"]:
+                finite = bool(np.isfinite(score) and all(np.isfinite(v).all() for v in point.values()))
+                record.update(checks, loss=score, finite=finite)
+                if not finite or not checks["certified"]:
+                    record["certified"] = False
                     continue
+                if dust:
+                    record.update(dust_diagnostics(refiner.model, point))
             if finite and score < best_loss:
                 best_loss = score
                 winner = index, result, point, warmup, initial, curvature
         if winner is None:
             if refiner is not None:
-                raise RuntimeError(f"No certified Laplace mode in four starts: {starts}")
+                raise RuntimeError(f"No certified Laplace mode in {len(starts)} starts: {starts}")
             raise RuntimeError("No finite MAP solution in four starts")
         best_start, svi_result, median, stage1_result, stage1_median, curvature = winner
         if refiner is not None:
             refiner.winning_curvature = curvature
-        if plot_init and staged:
+        if plot_init and staged and stage1_median is not None:
             self._plot_map_initialization(
                 stage1_median,
                 stage_name="Stage 1 continuum/host MAP initialization",
@@ -1616,13 +1683,15 @@ class JAXSEDFit:
         self.map_result = {
             "starts": starts,
             "best_start": best_start,
-            "params": svi_result.params,
+            "params": svi_result.params if svi_result is not None else {},
             "median": median,
             "losses": np.asarray(getattr(svi_result, "losses", [])),
-            "staged": bool(staged),
+            "staged": stage1_result is not None,
         }
         if refiner is not None:
             self.map_result["adam_params"] = self.map_result.pop("params")
+            self.map_result["adam_losses"] = self.map_result["losses"]
+            self.map_result["losses"] = np.asarray([best_loss])
         if stage1_result is not None and stage1_median is not None:
             self.map_result["stage1"] = {
                 "params": stage1_result.params,
@@ -1632,8 +1701,8 @@ class JAXSEDFit:
         if plot_init:
             self._plot_map_initialization(
                 median,
-                stage_name="Stage 2 full MAP initialization" if staged else "Full MAP initialization",
-                attr_prefix="init_stage2" if staged else "init_map",
+                stage_name="Stage 2 full MAP initialization" if stage1_median is not None else "Full MAP initialization",
+                attr_prefix="init_stage2" if stage1_median is not None else "init_map",
                 include_sed_agn_features=True,
                 include_spectral_features=True,
                 include_spectral_lines=True,
@@ -1696,7 +1765,7 @@ class JAXSEDFit:
         return fig
 
     def _map_for_gaussian_approx(self, *, steps, learning_rate, staged, staged_steps, progress_bar):
-        """Run the staged MAP and return it with the model and its site transforms."""
+        """Return the MAP point and the SVI model's support transforms."""
         self.fit_map(
             steps=steps,
             learning_rate=learning_rate,
@@ -1726,8 +1795,14 @@ class JAXSEDFit:
 
         The posterior is approximated by a Gaussian in NumPyro's unconstrained
         parameter space, centred on the MAP with the inverse Hessian of the negative
-        log posterior as covariance. Each of four Adam starts is refined with curvature-scaled L-BFGS-B.
-        The best certified Hessian is reused. The approximation is
+        log posterior as covariance. Four starts run curvature-scaled L-BFGS-B,
+        followed by Newton steps where that stalls. For AGN dust fits, two
+        starts use Adam first and two start directly with distinct dust and
+        continuum values. Other models use Adam for all four. Up to four
+        further starts run if none is certified. A certified winner with
+        reported SED reduced chi-square above 5 or AGN systematic width
+        above 0.5 triggers two dust resets. The lowest certified potential
+        determines the mode and Hessian. The approximation is
         accurate for well-constrained, near-Gaussian posteriors; it is not reliable
         for multimodal posteriors or parameters pushed against a prior bound.
 
@@ -1856,6 +1931,9 @@ class JAXSEDFit:
         progress_bar: bool = True,
     ):
         """Run NUTS sampling, optionally initializing from the MAP solution.
+
+        A requested MAP initialization uses :meth:`fit_map`, including its
+        certified hot-dust search. Only the physical mode enters NUTS.
 
         Parameters
         ----------

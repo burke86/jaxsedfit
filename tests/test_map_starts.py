@@ -82,3 +82,30 @@ def test_refined_laplace_recovers_gaussian_after_one_adam_step(monkeypatch, tmp_
     assert np.var(fit.samples["x"]) == pytest.approx(.5, abs=.06)
     with h5py.File(fit.save(tmp_path), "r") as handle:
         assert "linearized_laplace" in handle and "map_starts" in handle
+
+
+@pytest.mark.parametrize("certified_at,expected", [(1, 4), (5, 6), (None, 8)])
+def test_laplace_adds_starts_only_until_one_is_certified(monkeypatch, certified_at, expected):
+    monkeypatch.setattr(core, "build_model_context", lambda cfg: SimpleNamespace(mw_ebv=0.))
+    fit = JAXSEDFit(_minimal_config())
+    seeds = []
+
+    def stage(model, **kwargs):
+        seeds.append(kwargs["rng_seed"])
+        return SimpleNamespace(losses=np.ones(3), params={}), {"x": np.array(0.)}, 1.
+
+    class Refiner:
+        def refine(self, point):
+            index = len(seeds) - 1
+            return point, float(index), {"certified": index == certified_at}, ("x", index)
+
+    monkeypatch.setattr(fit, "_run_map_svi", stage)
+    refiner = Refiner()
+    if certified_at is None:
+        with pytest.raises(RuntimeError, match="No certified Laplace mode in 8 starts"):
+            fit._fit_map(3, .01, False, False, None, None, refiner)
+    else:
+        fit._fit_map(3, .01, False, False, None, None, refiner)
+        assert fit.map_result["best_start"] == certified_at
+        assert refiner.winning_curvature == ("x", certified_at)
+    assert len(seeds) == len(set(seeds)) == expected

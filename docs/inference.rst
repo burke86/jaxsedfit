@@ -61,12 +61,16 @@ MAP (``"map"``)
 ---------------
 
 The maximum a posteriori point: the most probable parameters given the data and the
-priors. The single-object fitter runs four complete Adam optimizations
-with seeds spaced by ten, starting at the configured seed. Each start
-uses the full ``map_steps`` budget. With ``staged_map=True``, each start
-first fits the continuum for ``staged_steps`` (default ``map_steps // 3``).
-The lowest finite negative log posterior after the last full-model update
-wins. The fitter records the scores, seeds and loss changes in
+priors. The single-object fitter runs four independent optimizations
+with seeds spaced by ten, starting at the configured seed. For models
+that sample the hot-dust wavelength, MAP uses the same unconstrained
+mode search as Laplace below. This includes MAP initialization for SVI
+and NUTS. For other models all four starts use Adam and the lowest
+finite negative log posterior after the last full-model update wins.
+
+Each Adam start uses the full ``map_steps`` budget. With ``staged_map=True``,
+it first fits the continuum for ``staged_steps`` (default ``max(1, map_steps // 3)``).
+The fitter records the scores, seeds and convergence diagnostics in
 ``map_result["starts"]`` and the selected index in ``map_result["best_start"]``.
 The saved HDF5 bundle includes these diagnostics under ``map_starts``.
 Call ``fit_map`` once per object. An outer restart loop would multiply the
@@ -105,13 +109,50 @@ function directly to each draw reintroduces higher-order terms.
    result = fitter.fit()
    fitter.approx_result["hessian_min_eigenvalue"]
 
-For single-object Laplace fits, each of the four full Adam solutions is
-refined by curvature-scaled L-BFGS-B in the unconstrained coordinates of
+Single-object Laplace fits start from four Adam solutions unless the
+model samples the hot-dust wavelength (``hot_lam`` or ``log_hot_lam``).
+In that case two starts use Adam and two go directly to L-BFGS-B from
+prior medians with different dust and continuum settings. Targets outside
+the prior support are skipped. Direct starts record the applied values
+in ``initial_values`` and have zero Adam steps.
+
+All four starts run curvature-scaled L-BFGS-B in the unconstrained coordinates of
 the Laplace density, including the log Jacobian. This changes the objective
 from the Adam initialization. Compare final losses only with each other.
 The lowest certified loss wins. Each start records the initial potential,
 iteration count, gradient, curvature and estimated remaining improvement.
-The fit fails if no start passes the gradient, decrement and curvature checks.
+Where L-BFGS-B stalls, trust-region Newton steps finish the refinement.
+A start is certified when the Hessian has no negative eigenvalue and the
+remaining offset is small in units of the posterior widths
+(``scaled_gradient`` and ``decrement``). Widths above 2 in unconstrained
+coordinates count as 2. If a check fails or any raw gradient exceeds 1, the
+point is first moved toward the valley floor, and the checks must pass there
+and again after a Newton step with a new gradient and Hessian. This rejects
+most points on the wall of a narrow curved valley, but it is a local test and
+cannot exclude all of them. The raw
+``max_gradient`` alone does not reject a start, since it depends on the scale of
+each parameter. If none of the four starts is certified, up to four more are
+tried, one at a time, until one is. The fit fails if all eight fail.
+
+For hot-dust fits, retries run only if the best certified solution has
+``sed_reduced_chi2`` above 5 (using the fitted photometric errors) or
+a sampled AGN systematic width above 0.5. Otherwise the usual four
+starts require no additional model evaluations. Two retries reset dust
+and systematic parameters from the same certified solution.
+
+Joint spectrum and photometry fits with positive, unmasked optical PSF
+detections (observed wavelengths 3000–10000 Å) then try up to four
+additional starts. Each reuses one of the first four initial points
+and scales a lightly reddened disk using the median observed-to-disk
+flux ratio. These ``photometry_retry`` records identify the original
+start in ``parent_start`` and the overrides in ``initial_values``.
+All parameters remain free under the same priors and likelihood.
+The lowest certified potential across all attempts wins, including
+the original solution. There are at most fourteen attempts.
+
+For refined fits, ``map_result["losses"]`` contains only the winning
+potential. The winning start's Adam history is in ``adam_losses``, empty
+for direct starts and dropped when compacting the NUTS warm start.
 The selected Hessian is reused for uncertainty propagation. Refinement can
 require several Hessian evaluations per start. Batched fits keep the best of
 four Adam solutions but do not run this single-object refinement.
